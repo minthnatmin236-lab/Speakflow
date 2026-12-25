@@ -58,26 +58,46 @@ jobs:
               text = re.sub(r'android:label="[^"]*"', 'android:label="Speakflow"', text, count=1)
               manifest.write_text(text, encoding="utf-8")
 
+          gradle_props = Path("android/gradle.properties")
+          if gradle_props.exists():
+              gp = gradle_props.read_text(encoding="utf-8")
+              for k, v in {
+                  "android.compileSdk": "35",
+                  "android.targetSdk": "35",
+                  "android.minSdk": "23",
+              }.items():
+                  if f"{k}=" not in gp:
+                      gp += f"\n{k}={v}\n"
+              gradle_props.write_text(gp, encoding="utf-8")
+
           gradle_groovy = Path("android/app/build.gradle")
           if gradle_groovy.exists():
               lines = gradle_groovy.read_text(encoding="utf-8").splitlines()
               fixed = []
               for line in lines:
-                  line = re.sub(r'\bcompileSdkVersion\s+flutter\.compileSdkVersion\b', 'compileSdkVersion 35', line)
-                  line = re.sub(r'\bcompileSdk\s*=\s*flutter\.compileSdkVersion\b', 'compileSdk = 35', line)
+                  line = re.sub(r'\bcompileSdkVersion\s+.*$', 'compileSdkVersion 35', line)
+                  line = re.sub(r'\bcompileSdk\s*=\s*.*$', 'compileSdk = 35', line)
                   line = re.sub(r'\bminSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', line)
                   line = re.sub(r'\bminSdkVersion\s+\S+', 'minSdkVersion 23', line)
-                  line = re.sub(r'\bminSdk\s*=\s*flutter\.minSdkVersion\b', 'minSdk = 23', line)
+                  line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
                   fixed.append(line)
-              gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+              text = "\n".join(fixed) + "\n"
+              if "compileSdkVersion 35" not in text and "compileSdk = 35" not in text:
+                  text = re.sub(
+                      r'(android\s*\{)',
+                      r'\1\n    compileSdkVersion 35',
+                      text,
+                      count=1,
+                  )
+              gradle_groovy.write_text(text, encoding="utf-8")
 
           gradle_kts = Path("android/app/build.gradle.kts")
           if gradle_kts.exists():
               lines = gradle_kts.read_text(encoding="utf-8").splitlines()
               fixed = []
               for line in lines:
-                  line = re.sub(r'\bcompileSdk\s*=\s*flutter\.compileSdkVersion\b', 'compileSdk = 35', line)
-                  line = re.sub(r'\bminSdk\s*=\s*flutter\.minSdkVersion\b', 'minSdk = 23', line)
+                  line = re.sub(r'\bcompileSdk\s*=\s*.*$', 'compileSdk = 35', line)
+                  line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
                   fixed.append(line)
               gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
           PY
