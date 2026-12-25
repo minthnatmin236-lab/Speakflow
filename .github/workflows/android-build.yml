@@ -1,3 +1,97 @@
+name: Build Speakflow Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.0"
+          channel: stable
+          cache: true
+
+      - name: Scaffold android/ if missing
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --org com.speakflow --project-name speakflow .
+          fi
+
+      - name: Decode google-services.json
+        if: env.GOOGLE_SERVICES_JSON_B64 != ''
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          mkdir -p android/app
+          echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+
+      - name: Configure Android SDK & Permissions
+        run: |
+          set -e
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              text = manifest.read_text(encoding="utf-8")
+              if "RECORD_AUDIO" not in text:
+                  text = text.replace(
+                      "<application",
+                      '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n\n    <application',
+                      1,
+                  )
+              text = re.sub(r'android:label="[^"]*"', 'android:label="Speakflow"', text, count=1)
+              manifest.write_text(text, encoding="utf-8")
+
+          gradle_groovy = Path("android/app/build.gradle")
+          if gradle_groovy.exists():
+              lines = gradle_groovy.read_text(encoding="utf-8").splitlines()
+              fixed = []
+              for line in lines:
+                  if re.match(r'^\s*compileSdkVersion\b', line):
+                      line = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 35', line)
+                  elif re.match(r'^\s*compileSdk\s*=', line):
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
+                  elif re.match(r'^\s*minSdkVersion\s*\(', line):
+                      line = re.sub(r'minSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', line)
+                  elif re.match(r'^\s*minSdkVersion\b', line):
+                      line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', line)
+                  elif re.match(r'^\s*minSdk\s*=', line):
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
+                  fixed.append(line)
+              gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+
+          gradle_kts = Path("android/app/build.gradle.kts")
+          if gradle_kts.exists():
+              lines = gradle_kts.read_text(encoding="utf-8").splitlines()
+              fixed = []
+              for line in lines:
+                  if re.match(r'^\s*compileSdk\s*=', line):
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
+                  elif re.match(r'^\s*minSdk\s*=', line):
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
+                  fixed.append(line)
+              gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
       - name: Patch speech_to_text compileSdk in pub cache
         run: |
           set -e
@@ -36,3 +130,13 @@
                       patched += 1
           print(f"Patched speech_to_text build.gradle files: {patched}")
           PY
+
+      - name: Build Debug APK
+        run: flutter build apk --debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: speakflow-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          
