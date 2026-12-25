@@ -32,7 +32,7 @@ jobs:
           fi
 
       - name: Decode google-services.json
-        if: secrets.GOOGLE_SERVICES_JSON_B64 != ''
+        if: env.GOOGLE_SERVICES_JSON_B64 != ''
         env:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
