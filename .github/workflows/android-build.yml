@@ -58,18 +58,6 @@ jobs:
               text = re.sub(r'android:label="[^"]*"', 'android:label="Speakflow"', text, count=1)
               manifest.write_text(text, encoding="utf-8")
 
-          gradle_props = Path("android/gradle.properties")
-          if gradle_props.exists():
-              gp = gradle_props.read_text(encoding="utf-8")
-              for k, v in {
-                  "android.compileSdk": "35",
-                  "android.targetSdk": "35",
-                  "android.minSdk": "23",
-              }.items():
-                  if f"{k}=" not in gp:
-                      gp += f"\n{k}={v}\n"
-              gradle_props.write_text(gp, encoding="utf-8")
-
           gradle_groovy = Path("android/app/build.gradle")
           if gradle_groovy.exists():
               lines = gradle_groovy.read_text(encoding="utf-8").splitlines()
@@ -81,15 +69,7 @@ jobs:
                   line = re.sub(r'\bminSdkVersion\s+\S+', 'minSdkVersion 23', line)
                   line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
                   fixed.append(line)
-              text = "\n".join(fixed) + "\n"
-              if "compileSdkVersion 35" not in text and "compileSdk = 35" not in text:
-                  text = re.sub(
-                      r'(android\s*\{)',
-                      r'\1\n    compileSdkVersion 35',
-                      text,
-                      count=1,
-                  )
-              gradle_groovy.write_text(text, encoding="utf-8")
+              gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
           gradle_kts = Path("android/app/build.gradle.kts")
           if gradle_kts.exists():
@@ -100,6 +80,26 @@ jobs:
                   line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
                   fixed.append(line)
               gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+
+          root_gradle = Path("android/build.gradle")
+          if root_gradle.exists():
+              rg = root_gradle.read_text(encoding="utf-8")
+              marker = "// Speakflow sdk fallback"
+              if marker not in rg:
+                  rg += (
+                      f"\n{marker}\n"
+                      "subprojects { sub ->\n"
+                      "    sub.afterEvaluate { p ->\n"
+                      "        if (p.hasProperty('android')) {\n"
+                      "            def ext = p.extensions.findByName('android')\n"
+                      "            if (ext != null && ext.compileSdkVersion == null) {\n"
+                      "                ext.compileSdkVersion 35\n"
+                      "            }\n"
+                      "        }\n"
+                      "    }\n"
+                      "}\n"
+                  )
+                  root_gradle.write_text(rg, encoding="utf-8")
           PY
 
       - name: Install dependencies
@@ -113,4 +113,3 @@ jobs:
         with:
           name: speakflow-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
-          
