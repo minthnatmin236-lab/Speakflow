@@ -197,10 +197,14 @@ jobs:
           if p.exists():
               text = p.read_text(encoding="utf-8")
               text = re.sub(r'^Import\s+', 'import ', text, flags=re.MULTILINE)
-              text = re.sub(r'final List\s*>\s*_cards\s*=\s*\[', 'final List> _cards = [', text)
-              text = re.sub(r'final List\s*>\s*_messages\s*=\s*\[', 'final List> _messages = [', text)
-              text = re.sub(r'final List\s*<\s*>\s*_cards\s*=\s*\[', 'final List> _cards = [', text)
-              text = re.sub(r'final List\s*<\s*>\s*_messages\s*=\s*\[', 'final List> _messages = [', text)
+              if "typedef DialogueMap = Map<String, String>;" not in text:
+                  text = text.replace(
+                      "void main() => runApp(const SpeakflowApp());",
+                      "typedef DialogueMap = Map<String, String>;\n\nvoid main() => runApp(const SpeakflowApp());",
+                      1,
+                  )
+              text = re.sub(r'final List\s*(?:<[^>]*>)?\s*_cards\s*=\s*\[', 'final List<DialogueMap> _cards = [', text)
+              text = re.sub(r'final List\s*(?:<[^>]*>)?\s*_messages\s*=\s*\[', 'final List<DialogueMap> _messages = [', text)
               p.write_text(text, encoding="utf-8")
           PY
 
