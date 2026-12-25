@@ -25,42 +25,23 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Setup clean Android SDK 34 in /tmp
+      - name: Setup Android SDK 36
         run: |
           set -e
-          SRC_SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDK_DIR="/tmp/android-sdk"
-          mkdir -p "$SDK_DIR"
-          ln -sfn "$SRC_SDK/licenses" "$SDK_DIR/licenses"
-          for d in cmdline-tools platform-tools build-tools platforms; do
-            if [ -d "$SRC_SDK/$d" ]; then
-              cp -rn "$SRC_SDK/$d" "$SDK_DIR/" 2>/dev/null || true
-            fi
-          done
-          rm -rf "$SDK_DIR/platforms/android-35"
-          CMDLINE_BIN=""
-          for c in \
-            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
-            "$SDK_DIR/cmdline-tools/bin/sdkmanager" \
-            "$SRC_SDK/cmdline-tools/latest/bin/sdkmanager" \
-            "$SRC_SDK/cmdline-tools/bin/sdkmanager"; do
-            if [ -x "$c" ]; then
-              CMDLINE_BIN="$c"
-              break
-            fi
-          done
-          if [ -n "$CMDLINE_BIN" ]; then
-            yes | "$CMDLINE_BIN" --sdk_root="$SDK_DIR" "platforms;android-34" "build-tools;34.0.0" || true
-          fi
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/cmdline-tools/bin:$SDK_ROOT/platform-tools:$PATH"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          sdkmanager --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0" || true
 
       - name: Scaffold android/ if missing
         run: |
           if [ ! -d "android" ]; then
             flutter create --org com.speakflow --project-name speakflow .
           fi
-          printf "sdk.dir=/tmp/android-sdk\n" > android/local.properties
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          printf "sdk.dir=%s\n" "$SDK_ROOT" > android/local.properties
 
       - name: Decode google-services.json
         if: env.GOOGLE_SERVICES_JSON_B64 != ''
@@ -95,15 +76,15 @@ jobs:
               fixed = []
               for line in lines:
                   if re.match(r'^\s*compileSdkVersion\b', line):
-                      line = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 34', line)
+                      line = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 36', line)
                   elif re.match(r'^\s*compileSdk\s*=', line):
-                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 34', line)
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 36', line)
                   elif re.match(r'^\s*minSdkVersion\s*\(', line):
                       line = re.sub(r'minSdkVersion\s*\([^)]*\)', 'minSdkVersion 24', line)
                   elif re.match(r'^\s*minSdkVersion\b', line):
                       line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
-                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 34', line) if False else re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', line)
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', line)
                   fixed.append(line)
               gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
@@ -113,38 +94,32 @@ jobs:
               fixed = []
               for line in lines:
                   if re.match(r'^\s*compileSdk\s*=', line):
-                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 34', line)
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 36', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
                       line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', line)
                   fixed.append(line)
               gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+
+          root_gradle = Path("android/build.gradle")
+          if root_gradle.exists():
+              text = root_gradle.read_text(encoding="utf-8")
+              hook = (
+                  "\nsubprojects { subproject ->\n"
+                  "    afterEvaluate {\n"
+                  '        if (subproject.hasProperty("android")) {\n'
+                  "            subproject.android {\n"
+                  "                compileSdkVersion 36\n"
+                  "            }\n"
+                  "        }\n"
+                  "    }\n"
+                  "}\n"
+              )
+              if 'subproject.hasProperty("android")' not in text:
+                  root_gradle.write_text(text + hook, encoding="utf-8")
           PY
 
       - name: Install dependencies
         run: flutter pub get
-
-      - name: Patch plugins compileSdk in pub cache
-        run: |
-          set -e
-          python3 - << 'PY'
-          from pathlib import Path
-          import re
-
-          cache_root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
-          patched = 0
-          if cache_root.exists():
-              for pattern in ("speech_to_text*/android/build.gradle", "flutter_tts*/android/build.gradle"):
-                  for bg in cache_root.rglob(pattern):
-                      text = bg.read_text(encoding="utf-8", errors="ignore")
-                      new_text = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 34', text, flags=re.M)
-                      new_text = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 34', new_text, flags=re.M)
-                      new_text = re.sub(r'\btargetSdkVersion\b.*$', 'targetSdkVersion 34', new_text, flags=re.M)
-                      new_text = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', new_text, flags=re.M)
-                      if new_text != text:
-                          bg.write_text(new_text, encoding="utf-8")
-                          patched += 1
-          print(f"Patched plugin build.gradle files: {patched}")
-          PY
 
       - name: Fix List generic types in main.dart
         run: |
@@ -203,7 +178,7 @@ jobs:
           PY
 
       - name: Build Debug APK
-        run: flutter build apk --debug --no-pub
+        run: flutter build apk --debug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
