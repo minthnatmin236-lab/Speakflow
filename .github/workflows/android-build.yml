@@ -41,41 +41,34 @@ jobs:
 
       - name: Configure Android SDK & Permissions
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "RECORD_AUDIO" "$MANIFEST"; then
-            sed -i 's/<manifest[^>]*>/&\n    <uses-permission android:name="android.permission.RECORD_AUDIO" \/>/' "$MANIFEST"
-          fi
+          set -e
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
 
-          GRADLE_GROOVY="android/app/build.gradle"
-          if [ -f "$GRADLE_GROOVY" ]; then
-            sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 35/g' "$GRADLE_GROOVY"
-            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' "$GRADLE_GROOVY"
-            sed -i 's/minSdkVersion .*/minSdkVersion 23/g' "$GRADLE_GROOVY"
-          fi
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              text = manifest.read_text(encoding="utf-8")
+              if "RECORD_AUDIO" not in text:
+                  text = text.replace(
+                      "<application",
+                      '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n\n    <application',
+                      1,
+                  )
+              text = re.sub(r'android:label="[^"]*"', 'android:label="Speakflow"', text, count=1)
+              manifest.write_text(text, encoding="utf-8")
 
-          GRADLE_KTS="android/app/build.gradle.kts"
-          if [ -f "$GRADLE_KTS" ]; then
-            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' "$GRADLE_KTS"
-            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' "$GRADLE_KTS"
-          fi
-
-          ROOT_GRADLE="android/build.gradle"
-          if [ -f "$ROOT_GRADLE" ] && ! grep -q "Speakflow compileSdk fallback" "$ROOT_GRADLE"; then
-            cat << 'EOF' >> "$ROOT_GRADLE"
-
-// Speakflow compileSdk fallback
-subprojects { subproject ->
-    afterEvaluate {
-        if (subproject.hasProperty("android")) {
-            def androidExt = subproject.extensions.findByName("android")
-            if (androidExt != null && androidExt.compileSdkVersion == null) {
-                androidExt.compileSdkVersion 35
-            }
-        }
-    }
-}
-EOF
-          fi
+          for rel in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              p = Path(rel)
+              if not p.exists():
+                  continue
+              s = p.read_text(encoding="utf-8")
+              s = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 35', s)
+              s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 35', s)
+              s = re.sub(r'minSdkVersion\s+.*', 'minSdkVersion 23', s)
+              s = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', s)
+              p.write_text(s, encoding="utf-8")
+          PY
 
       - name: Install dependencies
         run: flutter pub get
