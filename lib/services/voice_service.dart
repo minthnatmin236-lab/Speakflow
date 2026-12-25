@@ -43,7 +43,8 @@ class VoiceService {
   Future<void> speak({required String text, required String langCode}) async {
     await _tts.stop();
     await _tts.setLanguage(localeForLang(langCode));
-    await _tts.setSpeechRate(0.95);
+    await _tts.setSpeechRate(0.45); // ဆရာတစ်ယောက် ရှင်းပြသလို (လိုရင် 0.42 - 0.48 ကြား ညှိပါ)
+    await _tts.setPitch(1.02);     // အသံအနေအထား အနည်းငယ် ပြတ်သားစေရန်
     await _tts.speak(text);
   }
 
