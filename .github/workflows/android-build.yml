@@ -68,11 +68,11 @@ jobs:
                   elif re.match(r'^\s*compileSdk\s*=', line):
                       line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
                   elif re.match(r'^\s*minSdkVersion\s*\(', line):
-                      line = re.sub(r'minSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', line)
+                      line = re.sub(r'minSdkVersion\s*\([^)]*\)', 'minSdkVersion 24', line)
                   elif re.match(r'^\s*minSdkVersion\b', line):
-                      line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', line)
+                      line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
-                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', line)
                   fixed.append(line)
               gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
@@ -84,7 +84,7 @@ jobs:
                   if re.match(r'^\s*compileSdk\s*=', line):
                       line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
-                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', line)
                   fixed.append(line)
               gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
           PY
