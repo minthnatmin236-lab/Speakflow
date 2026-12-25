@@ -191,12 +191,16 @@ jobs:
         run: |
           python3 - << 'PY'
           from pathlib import Path
+          import re
+
           p = Path("lib/main.dart")
           if p.exists():
               text = p.read_text(encoding="utf-8")
-              text = text.replace("Import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';")
-              text = text.replace("final List> _cards = [", "final List> _cards = [")
-              text = text.replace("final List> _messages = [", "final List> _messages = [")
+              text = re.sub(r'^Import\s+', 'import ', text, flags=re.MULTILINE)
+              text = re.sub(r'final List\s*>\s*_cards\s*=\s*\[', 'final List> _cards = [', text)
+              text = re.sub(r'final List\s*>\s*_messages\s*=\s*\[', 'final List> _messages = [', text)
+              text = re.sub(r'final List\s*<\s*>\s*_cards\s*=\s*\[', 'final List> _cards = [', text)
+              text = re.sub(r'final List\s*<\s*>\s*_messages\s*=\s*\[', 'final List> _messages = [', text)
               p.write_text(text, encoding="utf-8")
           PY
 
