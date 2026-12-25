@@ -32,7 +32,7 @@ jobs:
           fi
 
       - name: Decode google-services.json
-        if: env.GOOGLE_SERVICES_JSON_B64 != ''
+        if: secrets.GOOGLE_SERVICES_JSON_B64 != ''
         env:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
@@ -77,4 +77,59 @@ jobs:
               gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
           gradle_kts = Path("android/app/build.gradle.kts")
-          
+          if gradle_kts.exists():
+              lines = gradle_kts.read_text(encoding="utf-8").splitlines()
+              fixed = []
+              for line in lines:
+                  if re.match(r'^\s*compileSdk\s*=', line):
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
+                  elif re.match(r'^\s*minSdk\s*=', line):
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
+                  fixed.append(line)
+              gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Patch speech_to_text compileSdk in pub cache
+        run: |
+          set -e
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          cache_roots = [
+              Path.home() / ".pub-cache" / "hosted" / "pub.dev",
+              Path("/opt/hostedtoolcache"),
+          ]
+          patched = 0
+          for root in cache_roots:
+              if not root.exists():
+                  continue
+              for bg in root.rglob("speech_to_text*/android/build.gradle"):
+                  text = bg.read_text(encoding="utf-8")
+                  new_text = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 35', text, flags=re.M)
+                  new_text = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', new_text, flags=re.M)
+                  new_text = re.sub(r'\btargetSdkVersion\b.*$', 'targetSdkVersion 35', new_text, flags=re.M)
+                  new_text = re.sub(r'\btargetSdk\s*=.*$', 'targetSdk = 35', new_text, flags=re.M)
+                  new_text = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', new_text, flags=re.M)
+                  new_text = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', new_text, flags=re.M)
+                  new_text = re.sub(r'\bndkVersion\s*=\s*flutter\.ndkVersion\b', 'ndkVersion = "26.1.10909125"', new_text)
+                  new_text = re.sub(r'\bflutter\.(?:compileSdkVersion|targetSdkVersion|minSdkVersion)\b', '35', new_text)
+                  new_text = re.sub(r'\bflutter\.[A-Za-z0-9_]+\b', '35', new_text)
+                  if new_text != text:
+                      bg.write_text(new_text, encoding="utf-8")
+                      patched += 1
+          print(f"Patched speech_to_text build.gradle files: {patched}")
+          PY
+
+      - name: Build Debug APK
+        run: flutter build apk --debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: speakflow-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
