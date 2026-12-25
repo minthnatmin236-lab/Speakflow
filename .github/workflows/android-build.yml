@@ -114,4 +114,83 @@ jobs:
                   "    if (sub != sub.rootProject) {\n"
                   "        sub.afterEvaluate { p ->\n"
                   "            if (p.hasProperty('android')) {\n"
-          
+                  "                p.android {\n"
+                  "                    compileSdk = 36\n"
+                  "                }\n"
+                  "            }\n"
+                  "        }\n"
+                  "    }\n"
+                  "}\n"
+              )
+              if "gradle.beforeProject" not in text:
+                  root_gradle.write_text(text + hook, encoding="utf-8")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Fix List generic types in main.dart
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          p = Path("lib/main.dart")
+          if p.exists():
+              text = p.read_text(encoding="utf-8")
+              text = text.replace("Import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';")
+              text = text.replace("final List> _cards = [", "final List> _cards = [")
+              text = text.replace("final List> _messages = [", "final List> _messages = [")
+              p.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Update Kotlin Gradle plugin version
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          kotlin_ver = "2.0.21"
+          candidates = [
+              Path("android/settings.gradle"),
+              Path("android/settings.gradle.kts"),
+              Path("android/build.gradle"),
+              Path("android/build.gradle.kts"),
+          ]
+
+          for p in candidates:
+              if not p.exists():
+                  print(f"MISSING: {p}")
+                  continue
+              orig = p.read_text(encoding="utf-8", errors="ignore")
+              text = orig
+              text = re.sub(
+                  r'(org\.jetbrains\.kotlin\.android[\'"\)\s]+version\s+[\'"])[^\'"]+([\'"])',
+                  rf'\g<1>{kotlin_ver}\g<2>',
+                  text,
+                  flags=re.S,
+              )
+              text = re.sub(
+                  r'(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^\s\'"]+',
+                  rf'\g<1>{kotlin_ver}',
+                  text,
+              )
+              text = re.sub(
+                  r'((?:ext\.)?kotlin_version\s*=\s*[\'"])[^\'"\r\n]+([\'"])',
+                  rf'\g<1>{kotlin_ver}\g<2>',
+                  text,
+              )
+              if text != orig:
+                  p.write_text(text, encoding="utf-8")
+                  print(f"UPDATED: {p} -> {kotlin_ver}")
+              else:
+                  print(f"UNCHANGED: {p}")
+          PY
+
+      - name: Build Debug APK
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: speakflow-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
