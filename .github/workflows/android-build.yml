@@ -72,7 +72,7 @@ jobs:
                   elif re.match(r'^\s*minSdkVersion\b', line):
                       line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
-                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 35', line)
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 25', line)
                   fixed.append(line)
               gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
