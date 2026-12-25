@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'services/voice_service.dart';
 
+typedef DialogueMap = Map<String, String>;
+
 void main() => runApp(const SpeakflowApp());
 
 class SpeakflowApp extends StatelessWidget {
@@ -42,12 +44,12 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   bool _isListening = false;
   bool _autoTts = true;
 
-  final List> _cards = [
+  final List<DialogueMap> _cards = [
     {'front': 'Could I get an iced latte?', 'back': 'အအေးလတ်တေး တစ်ခွက်လောက် ရနိုင်မလား။'},
     {'front': 'Nice to meet you.', 'back': 'တွေ့ရတာ ဝမ်းသာပါတယ်။'},
   ];
 
-  final List> _messages = [
+  final List<DialogueMap> _messages = [
     {
       'role': 'ai',
       'text': 'Welcome! What would you like to drink today?',
@@ -55,7 +57,7 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
     },
   ];
 
-  static const Map<String, List>> _scenarioFlows = {
+  static const Map<String, List<DialogueMap>> _scenarioFlows = {
     'Cafe Ordering': [
       {
         'text': 'Great! Would you like that hot or iced?',
@@ -185,7 +187,7 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
     }
   }
 
-  Map<String, String> _buildNextReply(String userText) {
+  DialogueMap _buildNextReply(String userText) {
     final lower = userText.toLowerCase().trim();
     if (lower == 'can i have' || lower == 'i want') {
       return {
