@@ -72,7 +72,7 @@ jobs:
                   elif re.match(r'^\s*minSdkVersion\b', line):
                       line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
-                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 35', line)
                   fixed.append(line)
               gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
@@ -124,6 +124,18 @@ jobs:
           print(f"Patched speech_to_text build.gradle files: {patched}")
           PY
 
+      - name: Fix List generic types in main.dart
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          p = Path("lib/main.dart")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace("Import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';")
+          text = text.replace("final List> _cards = [", "final List> _cards = [")
+          text = text.replace("final List> _messages = [", "final List> _messages = [")
+          p.write_text(text, encoding="utf-8")
+          PY
+
       - name: Build Debug APK
         run: flutter build apk --debug
 
@@ -133,3 +145,4 @@ jobs:
           name: speakflow-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+          
