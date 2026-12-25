@@ -192,6 +192,32 @@ jobs:
                   print(f"UNCHANGED: {p}")
           PY
 
+      - name: Patch flutter_tts and clear Gradle cache
+        run: |
+          set -e
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          cache_root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          patched = 0
+          if cache_root.exists():
+              for bg in cache_root.rglob("flutter_tts*/android/build.gradle"):
+                  text = bg.read_text(encoding="utf-8", errors="ignore")
+                  new_text = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 35', text, flags=re.M)
+                  new_text = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', new_text, flags=re.M)
+                  new_text = re.sub(r'\btargetSdkVersion\b.*$', 'targetSdkVersion 35', new_text, flags=re.M)
+                  new_text = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', new_text, flags=re.M)
+                  if new_text != text:
+                      bg.write_text(new_text, encoding="utf-8")
+                      patched += 1
+          print(f"Patched flutter_tts build.gradle files: {patched}")
+          PY
+          rm -rf build android/.gradle
+          if [ -f "android/gradlew" ]; then
+            (cd android && ./gradlew --stop || true)
+          fi
+
       - name: Build Debug APK
         run: flutter build apk --debug --no-pub
 
