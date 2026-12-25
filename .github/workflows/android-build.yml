@@ -200,13 +200,15 @@ jobs:
               p.write_text(text, encoding="utf-8")
           PY
 
-      - name: Update Kotlin Gradle plugin version
+      - name: Update Kotlin & AGP versions
         run: |
           python3 - << 'PY'
           from pathlib import Path
           import re
 
           kotlin_ver = "2.2.20"
+          agp_ver = "8.5.2"
+
           candidates = [
               Path("android/settings.gradle"),
               Path("android/settings.gradle.kts"),
@@ -236,11 +238,34 @@ jobs:
                   rf'\g<1>{kotlin_ver}\g<2>',
                   text,
               )
+              text = re.sub(
+                  r'(com\.android\.application[\'"\)\s]+version\s+[\'"])[^\'"]+([\'"])',
+                  rf'\g<1>{agp_ver}\g<2>',
+                  text,
+                  flags=re.S,
+              )
+              text = re.sub(
+                  r'(com\.android\.tools\.build:gradle:)[^\s\'"]+',
+                  rf'\g<1>{agp_ver}',
+                  text,
+              )
               if text != orig:
                   p.write_text(text, encoding="utf-8")
-                  print(f"UPDATED: {p} -> {kotlin_ver}")
+                  print(f"UPDATED: {p} -> Kotlin {kotlin_ver}, AGP {agp_ver}")
               else:
                   print(f"UNCHANGED: {p}")
+
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          if wrapper.exists():
+              orig = wrapper.read_text(encoding="utf-8", errors="ignore")
+              text = re.sub(
+                  r'(distributionUrl=.*gradle-)[^-]+(-all\.zip)',
+                  r'\g<1>8.7\g<2>',
+                  orig,
+              )
+              if text != orig:
+                  wrapper.write_text(text, encoding="utf-8")
+                  print("UPDATED: gradle-wrapper.properties -> 8.7")
           PY
 
       - name: Build Debug APK
@@ -252,3 +277,4 @@ jobs:
           name: speakflow-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+          
