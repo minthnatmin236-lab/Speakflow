@@ -103,30 +103,51 @@ jobs:
 
           root_gradle = Path("android/build.gradle")
           if root_gradle.exists():
-              text = root_gradle.read_text(encoding="utf-8")
-              text = re.sub(
-                  r'\ngradle\.beforeProject\s*\{[\s\S]*?\n\}\s*\nsubprojects\s*\{[\s\S]*?\n\}\s*\n?',
-                  '\n',
-                  text,
-              )
-              text = re.sub(
-                  r'\nsubprojects\s*\{[\s\S]*?afterEvaluate[\s\S]*?\n\}\s*\n?',
-                  '\n',
-                  text,
-              )
-              hook = (
-                  "\ngradle.beforeProject { proj ->\n"
-                  "    if (proj != proj.rootProject) {\n"
-                  "        proj.ext.set('compileSdkVersion', 36)\n"
-                  "    }\n"
-                  "}\n"
-              )
-              if "proj.ext.set('compileSdkVersion', 36)" not in text:
-                  root_gradle.write_text(text + hook, encoding="utf-8")
+              lines = root_gradle.read_text(encoding="utf-8", errors="ignore").splitlines()
+              cleaned = []
+              skip_depth = 0
+              for ln in lines:
+                  if skip_depth == 0 and ("afterEvaluate" in ln or "gradle.beforeProject" in ln):
+                      skip_depth = ln.count("{") - ln.count("}")
+                      if skip_depth <= 0:
+                          skip_depth = 1
+                      continue
+                  if skip_depth > 0:
+                      skip_depth += ln.count("{") - ln.count("}")
+                      if skip_depth <= 0:
+                          skip_depth = 0
+                      continue
+                  cleaned.append(ln)
+              root_gradle.write_text("\n".join(cleaned) + "\n", encoding="utf-8")
           PY
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Patch plugin SDK versions in pub cache
+        run: |
+          set -e
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          cache_root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          patched = 0
+          if cache_root.exists():
+              for pattern in ("speech_to_text*/android/build.gradle", "flutter_tts*/android/build.gradle"):
+                  for bg in cache_root.rglob(pattern):
+                      orig = bg.read_text(encoding="utf-8", errors="ignore")
+                      text = re.sub(r'\bflutter\.compileSdkVersion\b', '36', orig)
+                      text = re.sub(r'\bflutter\.targetSdkVersion\b', '36', text)
+                      text = re.sub(r'\bflutter\.minSdkVersion\b', '24', text)
+                      text = re.sub(r'\bcompileSdkVersion\s+flutter\.[^\s]+', 'compileSdkVersion 36', text)
+                      text = re.sub(r'\bcompileSdk\s*=\s*flutter\.[^\s]+', 'compileSdk = 36', text)
+                      if text != orig:
+                          bg.write_text(text, encoding="utf-8")
+                          patched += 1
+                          print(f"PATCHED: {bg}")
+          print(f"Total patched plugins: {patched}")
+          PY
 
       - name: Fix List generic types in main.dart
         run: |
