@@ -33,8 +33,9 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          sdkmanager --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0" || true
-          ls -d "$SDK_ROOT/platforms/android-"* || true
+          rm -rf "$SDK_ROOT/platforms/android-36"
+          sdkmanager --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125"
+          ls -lh "$SDK_ROOT/platforms/android-36/android.jar"
 
       - name: Scaffold android/ if missing
         run: |
@@ -75,6 +76,7 @@ jobs:
           if gradle_groovy.exists():
               lines = gradle_groovy.read_text(encoding="utf-8").splitlines()
               fixed = []
+              has_ndk = False
               for line in lines:
                   if re.match(r'^\s*compileSdkVersion\b', line):
                       line = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 36', line)
@@ -86,8 +88,19 @@ jobs:
                       line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', line)
                   elif re.match(r'^\s*minSdk\s*=', line):
                       line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', line)
+                  elif re.match(r'^\s*ndkVersion\b', line):
+                      line = 'ndkVersion = "26.1.10909125"'
+                      has_ndk = True
                   fixed.append(line)
-              gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
+              content = "\n".join(fixed) + "\n"
+              if not has_ndk:
+                  content = re.sub(
+                      r'(android\s*\{)',
+                      r'\1\n    ndkVersion = "26.1.10909125"',
+                      content,
+                      count=1,
+                  )
+              gradle_groovy.write_text(content, encoding="utf-8")
 
           gradle_kts = Path("android/app/build.gradle.kts")
           if gradle_kts.exists():
@@ -170,9 +183,6 @@ jobs:
                       if "speech_to_text" in str(bg):
                           rem = len(re.findall(r'\bflutter\.', text))
                           remaining_speech += rem
-                          print(f"--- {bg} (remaining flutter refs: {rem}) ---")
-                          for i, ln in enumerate(text.splitlines()[:30], 1):
-                              print(f"{i}: {ln}")
           print(f"Total patched plugins: {patched}")
           print(f"remaining flutter refs in speech_to_text: {remaining_speech}")
           PY
@@ -196,7 +206,7 @@ jobs:
           from pathlib import Path
           import re
 
-          kotlin_ver = "2.0.21"
+          kotlin_ver = "2.2.20"
           candidates = [
               Path("android/settings.gradle"),
               Path("android/settings.gradle.kts"),
@@ -242,4 +252,3 @@ jobs:
           name: speakflow-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
-          
