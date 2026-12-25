@@ -80,30 +80,43 @@ jobs:
                   line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
                   fixed.append(line)
               gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
-
-          root_gradle = Path("android/build.gradle")
-          if root_gradle.exists():
-              rg = root_gradle.read_text(encoding="utf-8")
-              marker = "// Speakflow sdk fallback"
-              if marker not in rg:
-                  rg += (
-                      f"\n{marker}\n"
-                      "gradle.projectsEvaluated { g ->\n"
-                      "    g.allprojects { p ->\n"
-                      "        if (p.hasProperty('android')) {\n"
-                      "            def ext = p.extensions.findByName('android')\n"
-                      "            if (ext != null && ext.compileSdkVersion == null) {\n"
-                      "                ext.compileSdkVersion 35\n"
-                      "            }\n"
-                      "        }\n"
-                      "    }\n"
-                      "}\n"
-                  )
-                  root_gradle.write_text(rg, encoding="utf-8")
           PY
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Patch speech_to_text compileSdk in pub cache
+        run: |
+          set -e
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          cache_roots = [
+              Path.home() / ".pub-cache" / "hosted" / "pub.dev",
+              Path("/opt/hostedtoolcache"),
+          ]
+          patched = 0
+          for root in cache_roots:
+              if not root.exists():
+                  continue
+              for bg in root.rglob("speech_to_text*/android/build.gradle"):
+                  text = bg.read_text(encoding="utf-8")
+                  new_text = re.sub(
+                      r'\bcompileSdkVersion\s+(?:flutter\.compileSdkVersion|rootProject\.ext\.compileSdkVersion|\S+)',
+                      'compileSdkVersion 35',
+                      text,
+                  )
+                  new_text = re.sub(
+                      r'\bcompileSdk\s*=\s*(?:flutter\.compileSdkVersion|rootProject\.ext\.compileSdkVersion|\S+)',
+                      'compileSdk = 35',
+                      new_text,
+                  )
+                  if new_text != text:
+                      bg.write_text(new_text, encoding="utf-8")
+                      patched += 1
+          print(f"Patched speech_to_text build.gradle files: {patched}")
+          PY
 
       - name: Build Debug APK
         run: flutter build apk --debug
