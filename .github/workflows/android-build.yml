@@ -60,19 +60,26 @@ jobs:
 
           gradle_groovy = Path("android/app/build.gradle")
           if gradle_groovy.exists():
-              s = gradle_groovy.read_text(encoding="utf-8")
-              s = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 35', s)
-              s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 35', s)
-              s = re.sub(r'minSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', s)
-              s = re.sub(r'minSdkVersion\s+[^\s\r\n]+', 'minSdkVersion 23', s)
-              gradle_groovy.write_text(s, encoding="utf-8")
+              lines = gradle_groovy.read_text(encoding="utf-8").splitlines()
+              fixed = []
+              for line in lines:
+                  line = re.sub(r'\bcompileSdkVersion\s+flutter\.compileSdkVersion\b', 'compileSdkVersion 35', line)
+                  line = re.sub(r'\bcompileSdk\s*=\s*flutter\.compileSdkVersion\b', 'compileSdk = 35', line)
+                  line = re.sub(r'\bminSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', line)
+                  line = re.sub(r'\bminSdkVersion\s+\S+', 'minSdkVersion 23', line)
+                  line = re.sub(r'\bminSdk\s*=\s*flutter\.minSdkVersion\b', 'minSdk = 23', line)
+                  fixed.append(line)
+              gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
           gradle_kts = Path("android/app/build.gradle.kts")
           if gradle_kts.exists():
-              s = gradle_kts.read_text(encoding="utf-8")
-              s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 35', s)
-              s = re.sub(r'minSdk\s*=\s*.*', 'minSdk = 23', s)
-              gradle_kts.write_text(s, encoding="utf-8")
+              lines = gradle_kts.read_text(encoding="utf-8").splitlines()
+              fixed = []
+              for line in lines:
+                  line = re.sub(r'\bcompileSdk\s*=\s*flutter\.compileSdkVersion\b', 'compileSdk = 35', line)
+                  line = re.sub(r'\bminSdk\s*=\s*flutter\.minSdkVersion\b', 'minSdk = 23', line)
+                  fixed.append(line)
+              gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
           PY
 
       - name: Install dependencies
