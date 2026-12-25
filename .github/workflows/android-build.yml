@@ -135,7 +135,6 @@ jobs:
               text = text.replace("final List> _messages = [", "final List> _messages = [")
               p.write_text(text, encoding="utf-8")
           PY
-
       - name: Update Kotlin Gradle plugin version
         run: |
           python3 - << 'PY'
@@ -143,47 +142,50 @@ jobs:
           import re
 
           kotlin_ver = "2.0.21"
-          patterns = [
-              "settings.gradle",
-              "settings.gradle.kts",
-              "build.gradle",
-              "build.gradle.kts",
-          ]
-          targets = []
-          for pat in patterns:
-              targets.extend(Path(".").rglob(pat))
-          targets = [
-              p for p in targets
-              if "/build/" not in p.as_posix() and "/.gradle/" not in p.as_posix()
+          candidates = [
+              Path("android/settings.gradle"),
+              Path("android/settings.gradle.kts"),
+              Path("android/build.gradle"),
+              Path("android/build.gradle.kts"),
           ]
 
-          updated = 0
-          for p in targets:
+          for p in candidates:
+              if not p.exists():
+                  print(f"MISSING: {p}")
+                  continue
               orig = p.read_text(encoding="utf-8", errors="ignore")
               text = orig
+
+              # plugins { id "..." version "..." } (single/multi-line)
               text = re.sub(
-                  r'(org\.jetbrains\.kotlin\.android[\'"\s\)]*version\s+[\'"])[^\'"]+([\'"])',
+                  r'(org\.jetbrains\.kotlin\.android[\'"\)\s]+version\s+[\'"])[^\'"]+([\'"])',
                   rf'\g<1>{kotlin_ver}\g<2>',
                   text,
+                  flags=re.S,
               )
+              # buildscript classpath
               text = re.sub(
                   r'(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^\s\'"]+',
                   rf'\g<1>{kotlin_ver}',
                   text,
               )
+              # ext / gradle.properties style kotlinVersion
               text = re.sub(
-                  r'(ext\.kotlin_version\s*=\s*[\'"])[^\'"\r\n]+([\'"])',
+                  r'((?:ext\.)?kotlin_version\s*=\s*[\'"])[^\'"\r\n]+([\'"])',
                   rf'\g<1>{kotlin_ver}\g<2>',
                   text,
               )
+
               if text != orig:
                   p.write_text(text, encoding="utf-8")
-                  print(f"Updated {p} -> {kotlin_ver}")
-                  updated += 1
-
-          print(f"Total files updated: {updated}")
+                  print(f"UPDATED: {p} -> {kotlin_ver}")
+              else:
+                  print(f"UNCHANGED: {p}")
+                  for i, line in enumerate(orig.splitlines(), 1):
+                      if any(k in line.lower() for k in ("kotlin", "version", "plugins")):
+                          print(f"  {i}: {line}")
           PY
-
+          
       - name: Build Debug APK
         run: flutter build apk --debug
 
