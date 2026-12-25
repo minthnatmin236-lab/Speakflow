@@ -33,6 +33,8 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
 
   int _tabIndex = 0;
   String _selectedLang = 'en';
+  String _currentScenario = 'Cafe Ordering';
+  int _turnIndex = 0;
   int _remainingQuota = 8;
   int _totalQuota = 10;
   int _cardIndex = 0;
@@ -40,18 +42,79 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   bool _isListening = false;
   bool _autoTts = true;
 
-  final List _cards = [
+  final List> _cards = [
     {'front': 'Could I get an iced latte?', 'back': 'အအေးလတ်တေး တစ်ခွက်လောက် ရနိုင်မလား။'},
     {'front': 'Nice to meet you.', 'back': 'တွေ့ရတာ ဝမ်းသာပါတယ်။'},
   ];
 
-  final List _messages = [
+  final List> _messages = [
     {
       'role': 'ai',
       'text': 'Welcome! What would you like to drink today?',
       'meaning': 'ကြိုဆိုပါတယ်! ဒီနေ့ ဘာသောက်ချင်ပါသလဲ။',
     },
   ];
+
+  static const Map<String, List>> _scenarioFlows = {
+    'Cafe Ordering': [
+      {
+        'text': 'Great! Would you like that hot or iced?',
+        'meaning': 'ကောင်းပါပြီ! အပူသောက်မလား အအေးသောက်မလား။',
+        'correction': '“Can I have...” လို့ သုံးရင် ပိုယဉ်ကျေးပါတယ်။',
+      },
+      {
+        'text': 'Sure, what size would you like — small, medium, or large?',
+        'meaning': 'ရပါတယ်၊ ဘယ်အရွယ်အစား ယူမလဲ — အသေး၊ အလတ်၊ ဒါမှမဟုတ် အကြီးလား။',
+        'correction': '“A medium iced latte, please.” လို့ ဖြေနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'That will be \$4.50. Would you like to pay by card or cash?',
+        'meaning': '\$4.50 ကျပါမယ်။ ကတ်နဲ့ ရှင်းမလား၊ ငွေသားနဲ့ ရှင်းမလား။',
+        'correction': 'စျေးမေးချင်ရင် “How much is that?” လို့ သုံးပါ။',
+      },
+    ],
+    'Airport & Travel': [
+      {
+        'text': 'May I see your passport and flight ticket, please?',
+        'meaning': 'နိုင်ငံကူးလက်မှတ်နဲ့ လေယာဉ်လက်မှတ် ပြပေးနိုင်မလား။',
+        'correction': '“Here you are.” လို့ ပြောပြီး လက်မှတ်ပေးနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Are you checking any bags today?',
+        'meaning': 'ဒီနေ့ ဝန်စည်စလယ် စစ်ဆေးအပ်နှံစရာ ရှိပါသလား။',
+        'correction': '“Just this carry-on bag.” လို့ သုံးနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Your boarding gate is B12. Boarding starts in 30 minutes.',
+        'meaning': 'တက်ရမယ့် ဂိတ်က B12 ပါ။ မိနစ် ၃၀ အတွင်း စတင်ပါမယ်။',
+        'correction': '“Thank you for your help.” လို့ ကျေးဇူးတင်နိုင်ပါတယ်။',
+      },
+    ],
+    'Job Interview': [
+      {
+        'text': 'Tell me a little about yourself and your experience.',
+        'meaning': 'ကိုယ့်အကြောင်းနဲ့ အတွေ့အကြုံကို အကျဉ်းချုပ် ပြောပြပါ။',
+        'correction': '“I have two years of experience in...” နဲ့ စနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Why do you want to work with our team?',
+        'meaning': 'ကျွန်တော်တို့အဖွဲ့နဲ့ ဘာကြောင့် အလုပ်လုပ်ချင်တာလဲ။',
+        'correction': 'ကုမ္ပဏီရဲ့ project သို့မဟုတ် mission ကို ထည့်ပြောပါ။',
+      },
+    ],
+    'Freelance Client Chat': [
+      {
+        'text': 'What is your estimated timeline for this project?',
+        'meaning': 'ဒီ project အတွက် ခန့်မှန်းကြာချိန် ဘယ်လောက်လဲ။',
+        'correction': '“It will take about one week.” လို့ ဖြေနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Does that include one round of revisions?',
+        'meaning': 'အဲဒီထဲမှာ ပြန်လည်ပြင်ဆင်ခွင့် တစ်ကြိမ် ပါဝင်ပါသလား။',
+        'correction': '“Yes, two revisions are included.” လို့ ရှင်းပြနိုင်ပါတယ်။',
+      },
+    ],
+  };
 
   @override
   void dispose() {
@@ -60,19 +123,37 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
     super.dispose();
   }
 
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _speakSafe(String text) async {
+    try {
+      await _voice.stopTts();
+      await _voice.speak(text: text, langCode: _selectedLang);
+    } catch (e) {
+      _showSnack('TTS error: $e');
+    }
+  }
+
   void _openScenario(String title) {
-    final greeting = '[$title] Welcome! Ready to practice in ${_selectedLang.toUpperCase()}?';
+    final cleanTitle = title.replaceFirst(RegExp(r'^[^\s]+\s+'), '');
+    final key = _scenarioFlows.containsKey(cleanTitle) ? cleanTitle : 'Cafe Ordering';
+    final greeting = '[$key] Welcome! Ready to practice in ${_selectedLang.toUpperCase()}?';
     setState(() {
+      _currentScenario = key;
+      _turnIndex = 0;
       _messages
         ..clear()
         ..add({
           'role': 'ai',
           'text': greeting,
-          'meaning': '[$title] လေ့ကျင့်ဖို့ အဆင်သင့်ပဲလား။',
+          'meaning': '[$key] လေ့ကျင့်ဖို့ အဆင်သင့်ပဲလား။',
         });
       _tabIndex = 1;
     });
-    if (_autoTts) _voice.speak(text: greeting, langCode: _selectedLang);
+    if (_autoTts) _speakSafe(greeting);
   }
 
   Future<void> _toggleMic() async {
@@ -81,46 +162,74 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
       setState(() => _isListening = false);
       return;
     }
-    await _voice.stopTts();
-    setState(() => _isListening = true);
-    await _voice.startListening(
-      langCode: _selectedLang,
-      onResult: (words, isFinal) {
-        if (!mounted) return;
-        setState(() {
-          _msgController.text = words;
-          _msgController.selection = TextSelection.fromPosition(TextPosition(offset: words.length));
-        });
-        if (isFinal) {
-          setState(() => _isListening = false);
-          if (words.trim().isNotEmpty) _sendReply();
-        }
-      },
-    );
+    try {
+      await _voice.stopTts();
+      setState(() => _isListening = true);
+      await _voice.startListening(
+        langCode: _selectedLang,
+        onResult: (words, isFinal) {
+          if (!mounted) return;
+          setState(() {
+            _msgController.text = words;
+            _msgController.selection = TextSelection.fromPosition(TextPosition(offset: words.length));
+          });
+          if (isFinal) {
+            setState(() => _isListening = false);
+            if (words.trim().isNotEmpty) _sendReply();
+          }
+        },
+      );
+    } catch (e) {
+      setState(() => _isListening = false);
+      _showSnack('Mic error: $e');
+    }
+  }
+
+  Map<String, String> _buildNextReply(String userText) {
+    final lower = userText.toLowerCase().trim();
+    if (lower == 'can i have' || lower == 'i want') {
+      return {
+        'text': 'Sure! What item would you like to order?',
+        'meaning': 'ရပါတယ်! ဘယ်အရာကို မှာချင်တာလဲ။',
+        'correction': '“Can I have an iced coffee, please?” လို့ အပြည့်အစုံ ပြောပါ။',
+      };
+    }
+
+    final flow = _scenarioFlows[_currentScenario] ?? _scenarioFlows['Cafe Ordering']!;
+    if (_turnIndex < flow.length) {
+      final step = flow[_turnIndex];
+      _turnIndex += 1;
+      return step;
+    }
+
+    return {
+      'text': 'Great practice! Want to try another scenario from Home?',
+      'meaning': 'ကောင်းကောင်း လေ့ကျင့်နိုင်ခဲ့ပါတယ်! Home က ဇာတ်ညွှန်းသစ် စမ်းမလား။',
+      'correction': 'ဝါကျအဆုံးမှာ polite tone နဲ့ အဆုံးသတ်နိုင်ပါတယ်။',
+    };
   }
 
   void _sendReply() {
     final text = _msgController.text.trim();
     if (text.isEmpty) return;
     if (_remainingQuota <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Daily limit reached. Watch an ad in Profile.')),
-      );
+      _showSnack('Daily limit reached. Watch an ad in Profile.');
       return;
     }
-    const aiReply = 'Great! Would you like that hot or iced?';
+    final reply = _buildNextReply(text);
+    final aiReply = reply['text'] ?? 'Great! Let us continue.';
     setState(() {
       _remainingQuota -= 1;
       _messages.add({'role': 'user', 'text': text});
       _messages.add({
         'role': 'ai',
         'text': aiReply,
-        'meaning': 'ကောင်းပါပြီ! အပူသောက်မလား အအေးသောက်မလား။',
-        'correction': '“Can I have...” လို့ သုံးရင် ပိုယဉ်ကျေးပါတယ်။',
+        'meaning': reply['meaning'] ?? '',
+        'correction': reply['correction'] ?? '',
       });
       _msgController.clear();
     });
-    if (_autoTts) _voice.speak(text: aiReply, langCode: _selectedLang);
+    if (_autoTts) _speakSafe(aiReply);
   }
 
   @override
@@ -146,6 +255,7 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
         selectedIndex: _tabIndex,
         onDestinationSelected: (idx) {
           _voice.stopListening();
+          _voice.stopTts();
           setState(() {
             _isListening = false;
             _tabIndex = idx;
@@ -238,6 +348,8 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
               final m = _messages[i];
               final isUser = m['role'] == 'user';
               final text = m['text'] ?? '';
+              final meaning = m['meaning'] ?? '';
+              final correction = m['correction'] ?? '';
               return Align(
                 alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
@@ -258,13 +370,13 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
                           if (!isUser)
                             IconButton(
                               icon: const Icon(Icons.volume_up, size: 18, color: Color(0xFF0F766E)),
-                              onPressed: () => _voice.speak(text: text, langCode: _selectedLang),
+                              onPressed: () => _speakSafe(text),
                             ),
                         ],
                       ),
-                      if (!isUser && (m['meaning'] ?? '').isNotEmpty) Text('🇲🇲 ${m['meaning']}', style: const TextStyle(fontSize: 12)),
-                      if (!isUser && (m['correction'] ?? '').isNotEmpty)
-                        Text('✏️ ${m['correction']}', style: const TextStyle(fontSize: 12, color: Color(0xFF78350F))),
+                      if (!isUser && meaning.isNotEmpty) Text('🇲🇲 $meaning', style: const TextStyle(fontSize: 12)),
+                      if (!isUser && correction.isNotEmpty)
+                        Text('✏️ $correction', style: const TextStyle(fontSize: 12, color: Color(0xFF78350F))),
                     ],
                   ),
                 ),
