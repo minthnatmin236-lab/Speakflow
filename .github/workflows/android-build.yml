@@ -88,8 +88,8 @@ jobs:
               if marker not in rg:
                   rg += (
                       f"\n{marker}\n"
-                      "subprojects { sub ->\n"
-                      "    sub.afterEvaluate { p ->\n"
+                      "gradle.projectsEvaluated { g ->\n"
+                      "    g.allprojects { p ->\n"
                       "        if (p.hasProperty('android')) {\n"
                       "            def ext = p.extensions.findByName('android')\n"
                       "            if (ext != null && ext.compileSdkVersion == null) {\n"
@@ -113,3 +113,4 @@ jobs:
         with:
           name: speakflow-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+          
