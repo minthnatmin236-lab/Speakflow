@@ -104,25 +104,24 @@ jobs:
           root_gradle = Path("android/build.gradle")
           if root_gradle.exists():
               text = root_gradle.read_text(encoding="utf-8")
+              text = re.sub(
+                  r'\ngradle\.beforeProject\s*\{[\s\S]*?\n\}\s*\nsubprojects\s*\{[\s\S]*?\n\}\s*\n?',
+                  '\n',
+                  text,
+              )
+              text = re.sub(
+                  r'\nsubprojects\s*\{[\s\S]*?afterEvaluate[\s\S]*?\n\}\s*\n?',
+                  '\n',
+                  text,
+              )
               hook = (
                   "\ngradle.beforeProject { proj ->\n"
                   "    if (proj != proj.rootProject) {\n"
                   "        proj.ext.set('compileSdkVersion', 36)\n"
                   "    }\n"
                   "}\n"
-                  "subprojects { sub ->\n"
-                  "    if (sub != sub.rootProject) {\n"
-                  "        sub.afterEvaluate { p ->\n"
-                  "            if (p.hasProperty('android')) {\n"
-                  "                p.android {\n"
-                  "                    compileSdk = 36\n"
-                  "                }\n"
-                  "            }\n"
-                  "        }\n"
-                  "    }\n"
-                  "}\n"
               )
-              if "gradle.beforeProject" not in text:
+              if "proj.ext.set('compileSdkVersion', 36)" not in text:
                   root_gradle.write_text(text + hook, encoding="utf-8")
           PY
 
@@ -194,3 +193,4 @@ jobs:
           name: speakflow-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+          
