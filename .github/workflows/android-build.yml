@@ -135,7 +135,45 @@ jobs:
           text = text.replace("final List> _messages = [", "final List> _messages = [")
           p.write_text(text, encoding="utf-8")
           PY
+      - name: Update Kotlin Gradle plugin version
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
 
+          kotlin_ver = "2.0.21"
+
+          settings = Path("android/settings.gradle")
+          if settings.exists():
+              t = settings.read_text(encoding="utf-8")
+              t = re.sub(
+                  r'(id\s+"org\.jetbrains\.kotlin\.android"\s+version\s+")[^"]+(")',
+                  rf'\g<1>{kotlin_ver}\g<2>',
+                  t,
+              )
+              settings.write_text(t, encoding="utf-8")
+
+          settings_kts = Path("android/settings.gradle.kts")
+          if settings_kts.exists():
+              t = settings_kts.read_text(encoding="utf-8")
+              t = re.sub(
+                  r'(id\("org\.jetbrains\.kotlin\.android"\)\s+version\s+")[^"]+(")',
+                  rf'\g<1>{kotlin_ver}\g<2>',
+                  t,
+              )
+              settings_kts.write_text(t, encoding="utf-8")
+
+          root_gradle = Path("android/build.gradle")
+          if root_gradle.exists():
+              t = root_gradle.read_text(encoding="utf-8")
+              t = re.sub(
+                  r'(ext\.kotlin_version\s*=\s*[\'"])[^\'"\r\n]+([\'"])',
+                  rf'\g<1>{kotlin_ver}\g<2>',
+                  t,
+              )
+              root_gradle.write_text(t, encoding="utf-8")
+          PY
+          
       - name: Build Debug APK
         run: flutter build apk --debug
 
