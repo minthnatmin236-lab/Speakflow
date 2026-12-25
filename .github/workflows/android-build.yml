@@ -131,22 +131,50 @@ jobs:
           from pathlib import Path
           import re
 
-          cache_root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          cache_roots = [
+              Path.home() / ".pub-cache" / "hosted" / "pub.dev",
+              Path("/opt/hostedtoolcache"),
+          ]
           patched = 0
-          if cache_root.exists():
+          remaining_speech = 0
+
+          def patch_gradle_text(text: str) -> str:
+              replacements = [
+                  (r'compileSdkVersion\s+flutter\.[A-Za-z0-9_]+', 'compileSdkVersion 36'),
+                  (r'compileSdk\s*=\s*flutter\.[A-Za-z0-9_]+', 'compileSdk = 36'),
+                  (r'targetSdkVersion\s+flutter\.[A-Za-z0-9_]+', 'targetSdkVersion 36'),
+                  (r'targetSdk\s*=\s*flutter\.[A-Za-z0-9_]+', 'targetSdk = 36'),
+                  (r'minSdkVersion\s+flutter\.[A-Za-z0-9_]+', 'minSdkVersion 24'),
+                  (r'minSdk\s*=\s*flutter\.[A-Za-z0-9_]+', 'minSdk = 24'),
+                  (r'ndkVersion\s+flutter\.[A-Za-z0-9_]+', 'ndkVersion "26.1.10909125"'),
+                  (r'ndkVersion\s*=\s*flutter\.[A-Za-z0-9_]+', 'ndkVersion = "26.1.10909125"'),
+                  (r'\bflutter\.(?:compileSdkVersion|compileSdk|targetSdkVersion|targetSdk)\b', '36'),
+                  (r'\bflutter\.minSdkVersion\b', '24'),
+                  (r'\bflutter\.ndkVersion\b', '"26.1.10909125"'),
+              ]
+              for pat, rep in replacements:
+                  text = re.sub(pat, rep, text)
+              return text
+
+          for root in cache_roots:
+              if not root.exists():
+                  continue
               for pattern in ("speech_to_text*/android/build.gradle", "flutter_tts*/android/build.gradle"):
-                  for bg in cache_root.rglob(pattern):
+                  for bg in root.rglob(pattern):
                       orig = bg.read_text(encoding="utf-8", errors="ignore")
-                      text = re.sub(r'\bflutter\.compileSdkVersion\b', '36', orig)
-                      text = re.sub(r'\bflutter\.targetSdkVersion\b', '36', text)
-                      text = re.sub(r'\bflutter\.minSdkVersion\b', '24', text)
-                      text = re.sub(r'\bcompileSdkVersion\s+flutter\.[^\s]+', 'compileSdkVersion 36', text)
-                      text = re.sub(r'\bcompileSdk\s*=\s*flutter\.[^\s]+', 'compileSdk = 36', text)
+                      text = patch_gradle_text(orig)
                       if text != orig:
                           bg.write_text(text, encoding="utf-8")
                           patched += 1
                           print(f"PATCHED: {bg}")
+                      if "speech_to_text" in str(bg):
+                          rem = len(re.findall(r'\bflutter\.', text))
+                          remaining_speech += rem
+                          print(f"--- {bg} (remaining flutter refs: {rem}) ---")
+                          for i, ln in enumerate(text.splitlines()[:30], 1):
+                              print(f"{i}: {ln}")
           print(f"Total patched plugins: {patched}")
+          print(f"remaining flutter refs in speech_to_text: {remaining_speech}")
           PY
 
       - name: Fix List generic types in main.dart
