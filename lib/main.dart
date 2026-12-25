@@ -40,12 +40,12 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   bool _isListening = false;
   bool _autoTts = true;
 
-  final List> _cards = [
+  final List _cards = [
     {'front': 'Could I get an iced latte?', 'back': 'အအေးလတ်တေး တစ်ခွက်လောက် ရနိုင်မလား။'},
     {'front': 'Nice to meet you.', 'back': 'တွေ့ရတာ ဝမ်းသာပါတယ်။'},
   ];
 
-  final List> _messages = [
+  final List _messages = [
     {
       'role': 'ai',
       'text': 'Welcome! What would you like to drink today?',
