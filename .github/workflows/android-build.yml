@@ -63,11 +63,16 @@ jobs:
               lines = gradle_groovy.read_text(encoding="utf-8").splitlines()
               fixed = []
               for line in lines:
-                  line = re.sub(r'\bcompileSdkVersion\s+.*$', 'compileSdkVersion 35', line)
-                  line = re.sub(r'\bcompileSdk\s*=\s*.*$', 'compileSdk = 35', line)
-                  line = re.sub(r'\bminSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', line)
-                  line = re.sub(r'\bminSdkVersion\s+\S+', 'minSdkVersion 23', line)
-                  line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
+                  if re.match(r'^\s*compileSdkVersion\b', line):
+                      line = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 35', line)
+                  elif re.match(r'^\s*compileSdk\s*=', line):
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
+                  elif re.match(r'^\s*minSdkVersion\s*\(', line):
+                      line = re.sub(r'minSdkVersion\s*\([^)]*\)', 'minSdkVersion 23', line)
+                  elif re.match(r'^\s*minSdkVersion\b', line):
+                      line = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', line)
+                  elif re.match(r'^\s*minSdk\s*=', line):
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
                   fixed.append(line)
               gradle_groovy.write_text("\n".join(fixed) + "\n", encoding="utf-8")
 
@@ -76,8 +81,10 @@ jobs:
               lines = gradle_kts.read_text(encoding="utf-8").splitlines()
               fixed = []
               for line in lines:
-                  line = re.sub(r'\bcompileSdk\s*=\s*.*$', 'compileSdk = 35', line)
-                  line = re.sub(r'\bminSdk\s*=\s*.*$', 'minSdk = 23', line)
+                  if re.match(r'^\s*compileSdk\s*=', line):
+                      line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
+                  elif re.match(r'^\s*minSdk\s*=', line):
+                      line = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', line)
                   fixed.append(line)
               gradle_kts.write_text("\n".join(fixed) + "\n", encoding="utf-8")
           PY
@@ -101,19 +108,19 @@ jobs:
               if not root.exists():
                   continue
               for bg in root.rglob("speech_to_text*/android/build.gradle"):
-                  text = bg.read_text(encoding="utf-8")
-                  new_text = re.sub(
-                      r'\bcompileSdkVersion\s+(?:flutter\.compileSdkVersion|rootProject\.ext\.compileSdkVersion|\S+)',
-                      'compileSdkVersion 35',
-                      text,
-                  )
-                  new_text = re.sub(
-                      r'\bcompileSdk\s*=\s*(?:flutter\.compileSdkVersion|rootProject\.ext\.compileSdkVersion|\S+)',
-                      'compileSdk = 35',
-                      new_text,
-                  )
-                  if new_text != text:
-                      bg.write_text(new_text, encoding="utf-8")
+                  lines = bg.read_text(encoding="utf-8").splitlines()
+                  out = []
+                  changed = False
+                  for line in lines:
+                      if re.match(r'^\s*compileSdkVersion\b', line):
+                          line = re.sub(r'\bcompileSdkVersion\b.*$', 'compileSdkVersion 35', line)
+                          changed = True
+                      elif re.match(r'^\s*compileSdk\s*=', line):
+                          line = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', line)
+                          changed = True
+                      out.append(line)
+                  if changed:
+                      bg.write_text("\n".join(out) + "\n", encoding="utf-8")
                       patched += 1
           print(f"Patched speech_to_text build.gradle files: {patched}")
           PY
