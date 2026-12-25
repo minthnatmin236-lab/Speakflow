@@ -113,11 +113,10 @@ jobs:
                   new_text = re.sub(r'\bcompileSdk\s*=.*$', 'compileSdk = 35', new_text, flags=re.M)
                   new_text = re.sub(r'\btargetSdkVersion\b.*$', 'targetSdkVersion 35', new_text, flags=re.M)
                   new_text = re.sub(r'\btargetSdk\s*=.*$', 'targetSdk = 35', new_text, flags=re.M)
-                  new_text = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 23', new_text, flags=re.M)
-                  new_text = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 23', new_text, flags=re.M)
+                  new_text = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', new_text, flags=re.M)
+                  new_text = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', new_text, flags=re.M)
                   new_text = re.sub(r'\bndkVersion\s*=\s*flutter\.ndkVersion\b', 'ndkVersion = "26.1.10909125"', new_text)
                   new_text = re.sub(r'\bflutter\.(?:compileSdkVersion|targetSdkVersion|minSdkVersion)\b', '35', new_text)
-                  new_text = re.sub(r'\bflutter\.[A-Za-z0-9_]+\b', '35', new_text)
                   if new_text != text:
                       bg.write_text(new_text, encoding="utf-8")
                       patched += 1
@@ -129,13 +128,14 @@ jobs:
           python3 - << 'PY'
           from pathlib import Path
           p = Path("lib/main.dart")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("Import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';")
-          text = text.replace("final List> _cards = [", "final List> _cards = [")
-          text = text.replace("final List> _messages = [", "final List> _messages = [")
-          p.write_text(text, encoding="utf-8")
+          if p.exists():
+              text = p.read_text(encoding="utf-8")
+              text = text.replace("Import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';")
+              text = text.replace("final List> _cards = [", "final List> _cards = [")
+              text = text.replace("final List> _messages = [", "final List> _messages = [")
+              p.write_text(text, encoding="utf-8")
           PY
-      
+
       - name: Update Kotlin Gradle plugin version
         run: |
           python3 - << 'PY'
@@ -143,20 +143,31 @@ jobs:
           import re
 
           kotlin_ver = "2.0.21"
-          targets = list(Path(".").rglob("settings.gradle")) + list(Path(".").rglob("settings.gradle.kts")) + list(Path(".").rglob("build.gradle")) + list(Path(".").rglob("build.gradle.kts"))
-          targets = [p for p in targets if "build/" not in p.as_posix() and ".gradle/" not in p.as_posix()]
+          patterns = [
+              "settings.gradle",
+              "settings.gradle.kts",
+              "build.gradle",
+              "build.gradle.kts",
+          ]
+          targets = []
+          for pat in patterns:
+              targets.extend(Path(".").rglob(pat))
+          targets = [
+              p for p in targets
+              if "/build/" not in p.as_posix() and "/.gradle/" not in p.as_posix()
+          ]
 
           updated = 0
           for p in targets:
               orig = p.read_text(encoding="utf-8", errors="ignore")
               text = orig
               text = re.sub(
-                  r'(org\.jetbrains\.kotlin\.android[\'"\s]+version\s+[\'"])[^\'"]+([\'"])',
+                  r'(org\.jetbrains\.kotlin\.android[\'"\s\)]*version\s+[\'"])[^\'"]+([\'"])',
                   rf'\g<1>{kotlin_ver}\g<2>',
                   text,
               )
               text = re.sub(
-                  r'(kotlin-gradle-plugin:)[^\s\'"]+',
+                  r'(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^\s\'"]+',
                   rf'\g<1>{kotlin_ver}',
                   text,
               )
@@ -172,8 +183,7 @@ jobs:
 
           print(f"Total files updated: {updated}")
           PY
-          
-          
+
       - name: Build Debug APK
         run: flutter build apk --debug
 
