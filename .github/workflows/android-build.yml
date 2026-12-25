@@ -103,18 +103,23 @@ jobs:
           root_gradle = Path("android/build.gradle")
           if root_gradle.exists():
               text = root_gradle.read_text(encoding="utf-8")
+              text = re.sub(
+                  r'\nsubprojects\s*\{[\s\S]*?afterEvaluate\s*\{[\s\S]*?\}\s*\}\s*\n?',
+                  '\n',
+                  text,
+              )
               hook = (
-                  "\nsubprojects { subproject ->\n"
-                  "    afterEvaluate {\n"
-                  '        if (subproject.hasProperty("android")) {\n'
-                  "            subproject.android {\n"
-                  "                compileSdkVersion 36\n"
+                  "\ngradle.projectsEvaluated { rootGradle ->\n"
+                  "    rootGradle.allprojects { proj ->\n"
+                  "        if (proj.plugins.hasPlugin('com.android.application') || proj.plugins.hasPlugin('com.android.library')) {\n"
+                  "            proj.android {\n"
+                  "                compileSdk = 36\n"
                   "            }\n"
                   "        }\n"
                   "    }\n"
                   "}\n"
               )
-              if 'subproject.hasProperty("android")' not in text:
+              if "gradle.projectsEvaluated" not in text:
                   root_gradle.write_text(text + hook, encoding="utf-8")
           PY
 
