@@ -25,6 +25,15 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Install Android SDK Platform 35
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/cmdline-tools/bin:$SDK_ROOT/platform-tools:$PATH"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | sdkmanager --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Scaffold android/ if missing
         run: |
           if [ ! -d "android" ]; then
@@ -115,84 +124,5 @@ jobs:
                   new_text = re.sub(r'\btargetSdk\s*=.*$', 'targetSdk = 35', new_text, flags=re.M)
                   new_text = re.sub(r'\bminSdkVersion\b.*$', 'minSdkVersion 24', new_text, flags=re.M)
                   new_text = re.sub(r'\bminSdk\s*=.*$', 'minSdk = 24', new_text, flags=re.M)
-                  new_text = re.sub(r'\bndkVersion\s*=\s*flutter\.ndkVersion\b', 'ndkVersion = "26.1.10909125"', new_text)
-                  new_text = re.sub(r'\bflutter\.(?:compileSdkVersion|targetSdkVersion|minSdkVersion)\b', '35', new_text)
-                  if new_text != text:
-                      bg.write_text(new_text, encoding="utf-8")
-                      patched += 1
-          print(f"Patched speech_to_text build.gradle files: {patched}")
-          PY
-
-      - name: Fix List generic types in main.dart
-        run: |
-          python3 - << 'PY'
-          from pathlib import Path
-          p = Path("lib/main.dart")
-          if p.exists():
-              text = p.read_text(encoding="utf-8")
-              text = text.replace("Import 'package:flutter/material.dart';", "import 'package:flutter/material.dart';")
-              text = text.replace("final List> _cards = [", "final List> _cards = [")
-              text = text.replace("final List> _messages = [", "final List> _messages = [")
-              p.write_text(text, encoding="utf-8")
-          PY
-      - name: Update Kotlin Gradle plugin version
-        run: |
-          python3 - << 'PY'
-          from pathlib import Path
-          import re
-
-          kotlin_ver = "2.0.21"
-          candidates = [
-              Path("android/settings.gradle"),
-              Path("android/settings.gradle.kts"),
-              Path("android/build.gradle"),
-              Path("android/build.gradle.kts"),
-          ]
-
-          for p in candidates:
-              if not p.exists():
-                  print(f"MISSING: {p}")
-                  continue
-              orig = p.read_text(encoding="utf-8", errors="ignore")
-              text = orig
-
-              # plugins { id "..." version "..." } (single/multi-line)
-              text = re.sub(
-                  r'(org\.jetbrains\.kotlin\.android[\'"\)\s]+version\s+[\'"])[^\'"]+([\'"])',
-                  rf'\g<1>{kotlin_ver}\g<2>',
-                  text,
-                  flags=re.S,
-              )
-              # buildscript classpath
-              text = re.sub(
-                  r'(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^\s\'"]+',
-                  rf'\g<1>{kotlin_ver}',
-                  text,
-              )
-              # ext / gradle.properties style kotlinVersion
-              text = re.sub(
-                  r'((?:ext\.)?kotlin_version\s*=\s*[\'"])[^\'"\r\n]+([\'"])',
-                  rf'\g<1>{kotlin_ver}\g<2>',
-                  text,
-              )
-
-              if text != orig:
-                  p.write_text(text, encoding="utf-8")
-                  print(f"UPDATED: {p} -> {kotlin_ver}")
-              else:
-                  print(f"UNCHANGED: {p}")
-                  for i, line in enumerate(orig.splitlines(), 1):
-                      if any(k in line.lower() for k in ("kotlin", "version", "plugins")):
-                          print(f"  {i}: {line}")
-          PY
-          
-      - name: Build Debug APK
-        run: flutter build apk --debug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: speakflow-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
+                  new_text = re.sub(r'\bndkVersion\s*=\s*flutter\.ndkVersion\b', '
           
