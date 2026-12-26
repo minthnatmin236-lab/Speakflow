@@ -29,8 +29,9 @@ class AiTutorService {
   }) async {
     if (!hasOnlineKey) return null;
 
+    final startIndex = history.length > 8 ? history.length - 8 : 0;
     final recentHistory = history
-        .skip(history.length > 8 ? history.length - 8 : 0)
+        .skip(startIndex)
         .map((m) => '${m['role'] ?? 'user'}:${m['text'] ?? ''}')
         .join('\n');
 
@@ -73,7 +74,9 @@ Reply ONLY with valid JSON (no markdown):
 
       final content = candidates.first['content'] as Map<String, dynamic>?;
       final parts = content?['parts'] as List<dynamic>?;
-      final rawText = (parts?.first['text'] as String? ?? '').trim();
+      if (parts == null || parts.isEmpty) return null;
+
+      final rawText = (parts.first['text'] as String? ?? '').trim();
       final cleaned = rawText
           .replaceAll(RegExp(r'^```json\s*', caseSensitive: false), '')
           .replaceAll(RegExp(r'^```\s*', caseSensitive: false), '')
