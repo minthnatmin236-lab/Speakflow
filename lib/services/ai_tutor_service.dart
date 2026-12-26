@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-typedef ChatHistory = List>;
 
 class TutorTurn {
   final String reply;
