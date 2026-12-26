@@ -383,6 +383,7 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
       if (rating == 'hard') {
         _cards.removeAt(idx);
         _cards.add(current);
+        _cardIndex = idx % _cards.length;
         _showSnack('Hard: ဒီကဒ်ကို နောက်မှ ထပ်လေ့ကျင့်ပါမယ်။');
       } else if (rating == 'good') {
         _cardIndex = (_cardIndex + 1) % _cards.length;
@@ -592,4 +593,140 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
                           if (!isUser)
                             IconButton(
                               icon: const Icon(Icons.volume_up,
-            
+                                  size: 18, color: Color(0xFF0F766E)),
+                              onPressed: () => _speakSafe(text),
+                            ),
+                        ],
+                      ),
+                      if (!isUser && meaning.isNotEmpty)
+                        Text('🇲🇲 $meaning',
+                            style: const TextStyle(fontSize: 12)),
+                      if (!isUser && correction.isNotEmpty)
+                        Text('✏️ $correction',
+                            style: const TextStyle(
+                                fontSize: 12, color: Color(0xFF78350F))),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        if (_isSending) const LinearProgressIndicator(),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                IconButton.filledTonal(
+                    onPressed: _toggleMic,
+                    icon: Icon(_isListening ? Icons.stop : Icons.mic)),
+                const SizedBox(width: 6),
+                Expanded(
+                    child: TextField(
+                        controller: _msgController,
+                        decoration: const InputDecoration(
+                            hintText: 'Speak or type...',
+                            border: OutlineInputBorder()))),
+                const SizedBox(width: 8),
+                FilledButton(
+                    onPressed: _isSending ? null : _sendReply,
+                    child: const Text('Send')),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFlashcardTab() {
+    final c = _cards[_cardIndex % _cards.length];
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Card ${(_cardIndex % _cards.length) + 1}/${_cards.length}'),
+              Text('Mastered: $_masteredCards'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _showBack = !_showBack),
+              child: Card(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(_showBack ? c['back']! : c['front']!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                  child: OutlinedButton(
+                      onPressed: () => _rateFlashcard('hard'),
+                      child: const Text('Hard'))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: OutlinedButton(
+                      onPressed: () => _rateFlashcard('good'),
+                      child: const Text('Good'))),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: FilledButton(
+                      onPressed: () => _rateFlashcard('easy'),
+                      child: const Text('Easy'))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfileTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('⚡ Remaining: $_remainingQuota/$_totalQuota'),
+                const SizedBox(height: 6),
+                Text(_aiTutor.hasOnlineKey
+                    ? 'Online AI Key: Configured'
+                    : 'Online AI Key: Not set (Offline fallback active)'),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFF59E0B)),
+                    onPressed: () => setState(() {
+                      _remainingQuota += 5;
+                      _totalQuota += 5;
+                    }),
+                    child: const Text('▶ Watch Rewarded Ad (+5 Replies)'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
