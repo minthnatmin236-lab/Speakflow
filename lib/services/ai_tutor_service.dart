@@ -1,99 +1,595 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:flutter/material.dart';
+import 'services/ai_tutor_service.dart';
+import 'services/voice_service.dart';
 
-typedef ChatHistory = List>;
+typedef DialogueMap = Map<String, String>;
 
-class TutorTurn {
-  final String reply;
-  final String meaning;
-  final String correction;
-  final bool isOnline;
+void main() => runApp(const SpeakflowApp());
 
-  const TutorTurn({
-    required this.reply,
-    required this.meaning,
-    required this.correction,
-    required this.isOnline,
-  });
-}
+class SpeakflowApp extends StatelessWidget {
+  const SpeakflowApp({super.key});
 
-class AiTutorService {
-  static const String _apiKey =
-      String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
-
-  bool get hasOnlineKey => _apiKey.trim().isNotEmpty;
-
-  Future<TutorTurn?> askTutor({
-    required String langCode,
-    required String topic,
-    required ChatHistory history,
-    required String userMessage,
-  }) async {
-    if (!hasOnlineKey) return null;
-
-    final startIndex = history.length > 8 ? history.length - 8 : 0;
-    final recentHistory = history
-        .skip(startIndex)
-        .map((m) => '${m['role'] ?? 'user'}:${m['text'] ?? ''}')
-        .join('\n');
-
-    final prompt = '''
-You are Speakflow AI Tutor. Target language code: $langCode. Topic: $topic.
-Recent chat:
-$recentHistory
-
-Learner said: "$userMessage"
-
-Reply ONLY with valid JSON (no markdown):
-{"reply":"...","meaning":"Myanmar meaning","correction":"short grammar/naturalness tip"}
-''';
-
-    try {
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$_apiKey',
-      );
-      final res = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'contents': [
-                {
-                  'parts': [
-                    {'text': prompt},
-                  ],
-                },
-              ],
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (res.statusCode != 200) return null;
-
-      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-      final candidates = decoded['candidates'] as List<dynamic>?;
-      if (candidates == null || candidates.isEmpty) return null;
-
-      final content = candidates.first['content'] as Map<String, dynamic>?;
-      final parts = content?['parts'] as List<dynamic>?;
-      if (parts == null || parts.isEmpty) return null;
-
-      final rawText = (parts.first['text'] as String? ?? '').trim();
-      final cleaned = rawText
-          .replaceAll(RegExp(r'^```json\s*', caseSensitive: false), '')
-          .replaceAll(RegExp(r'^```\s*', caseSensitive: false), '')
-          .replaceAll(RegExp(r'\s*```$'), '')
-          .trim();
-
-      final parsed = jsonDecode(cleaned) as Map<String, dynamic>;
-      return TutorTurn(
-        reply: (parsed['reply'] as String? ?? 'Let us continue.').trim(),
-        meaning: (parsed['meaning'] as String? ?? '').trim(),
-        correction: (parsed['correction'] as String? ?? '').trim(),
-        isOnline: true,
-      );
-    } catch (_) {
-      return null;
-    }
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Speakflow',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F766E)),
+        useMaterial3: true,
+      ),
+      home: const SpeakflowShell(),
+    );
   }
 }
+
+class SpeakflowShell extends StatefulWidget {
+  const SpeakflowShell({super.key});
+
+  @override
+  State<SpeakflowShell> createState() => _SpeakflowShellState();
+}
+
+class _SpeakflowShellState extends State<SpeakflowShell> {
+  final VoiceService _voice = VoiceService();
+  final AiTutorService _aiTutor = AiTutorService();
+  final TextEditingController _msgController = TextEditingController();
+  final TextEditingController _topicController =
+      TextEditingController(text: 'Any Topic');
+
+  int _tabIndex = 0;
+  String _selectedLang = 'en';
+  String _currentScenario = 'Cafe Ordering';
+  bool _isFreeTutorMode = false;
+  bool _isSending = false;
+  int _turnIndex = 0;
+  int _remainingQuota = 8;
+  int _totalQuota = 10;
+  int _cardIndex = 0;
+  int _masteredCards = 0;
+  bool _showBack = false;
+  bool _isListening = false;
+  bool _autoTts = true;
+
+  final List<DialogueMap> _cards = [
+    {
+      'front': 'Could I get an iced latte?',
+      'back': 'အအေးလတ်တေး တစ်ခွက်လောက် ရနိုင်မလား။',
+    },
+    {
+      'front': 'Nice to meet you.',
+      'back': 'တွေ့ရတာ ဝမ်းသာပါတယ်။',
+    },
+    {
+      'front': 'May I see your passport, please?',
+      'back': 'နိုင်ငံကူးလက်မှတ် ပြပေးနိုင်မလား။',
+    },
+    {
+      'front': 'Where is boarding gate B12?',
+      'back': 'တက်ရမယ့် ဂိတ် B12 က ဘယ်မှာလဲ။',
+    },
+    {
+      'front': 'I have two years of experience.',
+      'back': 'ကျွန်တော့်မှာ အတွေ့အကြုံ နှစ်နှစ် ရှိပါတယ်။',
+    },
+    {
+      'front': 'What is your timeline for this project?',
+      'back': 'ဒီ project အတွက် ကြာချိန် ဘယ်လောက်လဲ။',
+    },
+  ];
+
+  final List<DialogueMap> _messages = [
+    {
+      'role': 'ai',
+      'text': 'Welcome! What would you like to drink today?',
+      'meaning': 'ကြိုဆိုပါတယ်! ဒီနေ့ ဘာသောက်ချင်ပါသလဲ။',
+      'correction': 'အဆင်သင့်ဖြစ်ရင် စာရိုက် (သို့) mic နှိပ်ပြီး ဖြေပါ။',
+    },
+  ];
+
+  static const Map<String, List<DialogueMap>> _scenarioFlows = {
+    'Cafe Ordering': [
+      {
+        'text': 'Great! Would you like that hot or iced?',
+        'meaning': 'ကောင်းပါပြီ! အပူသောက်မလား အအေးသောက်မလား။',
+        'correction': '“Can I have a hot/iced latte, please?” လို့ ဖြေနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Sure, what size would you like — small, medium, or large?',
+        'meaning': 'ရပါတယ်၊ ဘယ်အရွယ်အစား ယူမလဲ — အသေး၊ အလတ်၊ ဒါမှမဟုတ် အကြီးလား။',
+        'correction': '“A medium iced latte, please.” လို့ သုံးပါ။',
+      },
+      {
+        'text': 'That will be \$4.50. Would you like to pay by card or cash?',
+        'meaning': '\$4.50 ကျပါမယ်။ ကတ်နဲ့ ရှင်းမလား၊ ငွေသားနဲ့ ရှင်းမလား။',
+        'correction': '“I will pay by cash, please.” လို့ ဖြေနိုင်ပါတယ်။',
+      },
+    ],
+    'Airport & Travel': [
+      {
+        'text': 'May I see your passport and flight ticket, please?',
+        'meaning': 'နိုင်ငံကူးလက်မှတ်နဲ့ လေယာဉ်လက်မှတ် ပြပေးနိုင်မလား။',
+        'correction': '“Here you are.” လို့ ပြောပြီး လက်မှတ်ပေးနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Are you checking any bags today?',
+        'meaning': 'ဒီနေ့ ဝန်စည်စလယ် စစ်ဆေးအပ်နှံစရာ ရှိပါသလား။',
+        'correction': '“Just this carry-on bag.” လို့ သုံးနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Your boarding gate is B12. Boarding starts in 30 minutes.',
+        'meaning': 'တက်ရမယ့် ဂိတ်က B12 ပါ။ မိနစ် ၃၀ အတွင်း စတင်ပါမယ်။',
+        'correction': '“Thank you for your help.” လို့ ကျေးဇူးတင်နိုင်ပါတယ်။',
+      },
+    ],
+    'Job Interview': [
+      {
+        'text': 'Tell me a little about yourself and your experience.',
+        'meaning': 'ကိုယ့်အကြောင်းနဲ့ အတွေ့အကြုံကို အကျဉ်းချုပ် ပြောပြပါ။',
+        'correction': '“I have two years of experience in...” နဲ့ စနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Why do you want to work with our team?',
+        'meaning': 'ကျွန်တော်တို့အဖွဲ့နဲ့ ဘာကြောင့် အလုပ်လုပ်ချင်တာလဲ။',
+        'correction': 'ကုမ္ပဏီရဲ့ project သို့မဟုတ် mission ကို ထည့်ပြောပါ။',
+      },
+    ],
+    'Freelance Client Chat': [
+      {
+        'text': 'What is your estimated timeline for this project?',
+        'meaning': 'ဒီ project အတွက် ခန့်မှန်းကြာချိန် ဘယ်လောက်လဲ။',
+        'correction': '“It will take about one week.” လို့ ဖြေနိုင်ပါတယ်။',
+      },
+      {
+        'text': 'Does that include one round of revisions?',
+        'meaning': 'အဲဒီထဲမှာ ပြန်လည်ပြင်ဆင်ခွင့် တစ်ကြိမ် ပါဝင်ပါသလား။',
+        'correction': '“Yes, two revisions are included.” လို့ ရှင်းပြနိုင်ပါတယ်။',
+      },
+    ],
+  };
+
+  @override
+  void dispose() {
+    _msgController.dispose();
+    _topicController.dispose();
+    _voice.dispose();
+    super.dispose();
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _speakSafe(String text) async {
+    try {
+      await _voice.stopTts();
+      await _voice.speak(text: text, langCode: _selectedLang);
+    } catch (e) {
+      _showSnack('TTS error: $e');
+    }
+  }
+
+  void _startQuickAiChat() {
+    final topic = _topicController.text.trim().isEmpty
+        ? 'Any Topic'
+        : _topicController.text.trim();
+    final greeting =
+        '[AI Tutor · $topic] Ask me anything or pick any topic to practice!';
+    setState(() {
+      _isFreeTutorMode = true;
+      _currentScenario = topic;
+      _turnIndex = 0;
+      _messages
+        ..clear()
+        ..add({
+          'role': 'ai',
+          'text': greeting,
+          'meaning':
+              'ဘယ်အကြောင်းအရာမဆို စကားပြောလေ့ကျင့်နိုင်ပါတယ်။ အမှားပါရင် ထောက်ပြပေးပါမယ်။',
+          'correction': _aiTutor.hasOnlineKey
+              ? 'Online AI Tutor အသင့်ရှိပါတယ်။'
+              : 'API key မရှိသေးပါ — Offline fallback mode နဲ့ ဆက်သွားပါမယ်။',
+        });
+      _tabIndex = 1;
+    });
+    if (_autoTts) _speakSafe(greeting);
+  }
+
+  void _openScenario(String title) {
+    final cleanTitle = title.replaceFirst(RegExp(r'^[^\s]+\s+'), '');
+    final key =
+        _scenarioFlows.containsKey(cleanTitle) ? cleanTitle : 'Cafe Ordering';
+    final greeting =
+        '[$key] Offline Roleplay ready. Answer in ${_selectedLang.toUpperCase()}.';
+    setState(() {
+      _isFreeTutorMode = false;
+      _currentScenario = key;
+      _turnIndex = 0;
+      _messages
+        ..clear()
+        ..add({
+          'role': 'ai',
+          'text': greeting,
+          'meaning': '[$key] App ထဲက မေးခွန်းများအတိုင်း မေးဖြေလုပ်ပါမယ်။',
+          'correction': 'အဖြေမှားရင် ဒီနေရာမှာ ထောက်ပြပေးပါမယ်။',
+        });
+      _tabIndex = 1;
+    });
+    if (_autoTts) _speakSafe(greeting);
+  }
+
+  String _evaluateAnswer(String userText) {
+    final trimmed = userText.trim();
+    final lower = trimmed.toLowerCase();
+    final words =
+        lower.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+
+    if (lower.contains('thanks you') || lower.contains('thank you so muchh')) {
+      return '❌ Grammar: “thanks you” မဟုတ်ဘဲ “Thank you” လို့ သုံးပါ။';
+    }
+    if (lower.contains('i am agree') || lower.contains('i am disagree')) {
+      return '❌ Grammar: “I agree” / “I disagree” လို့ သုံးပါ။';
+    }
+    if (lower == 'yes' || lower == 'no') {
+      return '⚠️ တိုလွန်းပါတယ်: “Yes, I can...” ဒါမှမဟုတ် အကြောင်းရင်းလေး ထည့်ဖြေပါ။';
+    }
+
+    if (!_isFreeTutorMode) {
+      const offTopicByScenario = <String, List<String>>{
+        'Freelance Client Chat': ['coffee', 'latte', 'iced', 'passport', 'gate'],
+        'Airport & Travel': ['coffee', 'latte', 'revision', 'invoice'],
+        'Job Interview': ['coffee', 'latte', 'passport', 'boarding'],
+        'Cafe Ordering': ['revision', 'deadline', 'passport', 'boarding'],
+      };
+      final blocked =
+          offTopicByScenario[_currentScenario] ?? const <String>[];
+      if (blocked.any((bad) => lower.contains(bad))) {
+        return '❌ Off-topic: “$trimmed” က $_currentScenario နဲ့ မကိုက်ညီပါ။';
+      }
+    }
+
+    if (words.length == 1 && RegExp(r'^[a-zA-Z]+$').hasMatch(trimmed)) {
+      return '⚠️ Tip: “$trimmed” ထက် “I would say $trimmed.” လို ဝါကျအပြည့်အစုံ ဖြေကြည့်ပါ။';
+    }
+
+    if (_isFreeTutorMode) {
+      return '✅ ကောင်းပါတယ်။ ဆက်ဆွေးနွေးကြည့်ပါ။';
+    }
+
+    final flow =
+        _scenarioFlows[_currentScenario] ?? _scenarioFlows['Cafe Ordering']!;
+    final idx =
+        (_turnIndex == 0 ? 0 : _turnIndex - 1).clamp(0, flow.length - 1);
+    return flow[idx]['correction'] ?? '✅ ကောင်းပါတယ်။';
+  }
+
+  DialogueMap _buildOfflineScenarioReply(String userText) {
+    final flow =
+        _scenarioFlows[_currentScenario] ?? _scenarioFlows['Cafe Ordering']!;
+    if (_turnIndex < flow.length) {
+      final step = flow[_turnIndex];
+      _turnIndex += 1;
+      return {
+        'text': step['text'] ?? '',
+        'meaning': step['meaning'] ?? '',
+        'correction': _evaluateAnswer(userText),
+      };
+    }
+
+    final cycleIdx = (_turnIndex - flow.length) % flow.length;
+    _turnIndex += 1;
+    final base = flow[cycleIdx];
+    return {
+      'text': 'Follow-up: ${base['text']}',
+      'meaning': 'ထပ်မေးခွန်း: ${base['meaning']}',
+      'correction': _evaluateAnswer(userText),
+    };
+  }
+
+  Future<void> _sendReply() async {
+    if (_isSending) return;
+    final text = _msgController.text.trim();
+    if (text.isEmpty) return;
+    if (_remainingQuota <= 0) {
+      _showSnack('Daily limit reached. Watch an ad in Profile.');
+      return;
+    }
+
+    setState(() {
+      _isSending = true;
+      _remainingQuota -= 1;
+      _messages.add({'role': 'user', 'text': text});
+      _msgController.clear();
+    });
+
+    DialogueMap reply;
+    if (_isFreeTutorMode) {
+      final onlineTurn = await _aiTutor.askTutor(
+        langCode: _selectedLang,
+        topic: _currentScenario,
+        history: _messages,
+        userMessage: text,
+      );
+      if (onlineTurn != null) {
+        reply = {
+          'text': onlineTurn.reply,
+          'meaning': onlineTurn.meaning,
+          'correction': onlineTurn.correction,
+        };
+      } else {
+        reply = {
+          'text':
+              'Offline Tutor: Tell me more about "$text", or ask any question.',
+          'meaning': 'Offline ဖြစ်နေလို့ အခြေခံအတိုင်း ဆက်ပြောနေပါတယ်။',
+          'correction': _evaluateAnswer(text),
+        };
+      }
+    } else {
+      reply = _buildOfflineScenarioReply(text);
+    }
+
+    final aiReply = reply['text'] ?? 'Let us continue.';
+    if (!mounted) return;
+    setState(() {
+      _messages.add({
+        'role': 'ai',
+        'text': aiReply,
+        'meaning': reply['meaning'] ?? '',
+        'correction': reply['correction'] ?? '',
+      });
+      _isSending = false;
+    });
+
+    if (_autoTts) _speakSafe(aiReply);
+  }
+
+  Future<void> _toggleMic() async {
+    if (_isListening) {
+      await _voice.stopListening();
+      setState(() => _isListening = false);
+      return;
+    }
+    try {
+      await _voice.stopTts();
+      setState(() => _isListening = true);
+      await _voice.startListening(
+        langCode: _selectedLang,
+        onResult: (words, isFinal) {
+          if (!mounted) return;
+          setState(() {
+            _msgController.text = words;
+            _msgController.selection = TextSelection.fromPosition(
+                TextPosition(offset: words.length));
+          });
+          if (isFinal) {
+            setState(() => _isListening = false);
+            if (words.trim().isNotEmpty) _sendReply();
+          }
+        },
+      );
+    } catch (e) {
+      setState(() => _isListening = false);
+      _showSnack('Mic error: $e');
+    }
+  }
+
+  void _rateFlashcard(String rating) {
+    if (_cards.isEmpty) return;
+    final idx = _cardIndex % _cards.length;
+    final current = _cards[idx];
+    setState(() {
+      if (rating == 'hard') {
+        _cards.removeAt(idx);
+        _cards.add(current);
+        _cardIndex = idx % _cards.length;
+        _showSnack('Hard: ဒီကဒ်ကို နောက်မှ ထပ်လေ့ကျင့်ပါမယ်။');
+      } else if (rating == 'good') {
+        _cardIndex = (_cardIndex + 1) % _cards.length;
+        _showSnack('Good: နောက်ကဒ်ကို ဆက်ကြည့်ပါ။');
+      } else {
+        _masteredCards += 1;
+        _cardIndex = (_cardIndex + 1) % _cards.length;
+        _showSnack('Easy: Mastered $_masteredCards cards!');
+      }
+      _showBack = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      _buildHomeTab(),
+      _buildChatTab(),
+      _buildFlashcardTab(),
+      _buildProfileTab(),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Speakflow',
+            style: TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          const Chip(label: Text('🔥 3')),
+          const SizedBox(width: 6),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Chip(
+              backgroundColor: const Color(0xFFFEF3C7),
+              label: Text('⚡ $_remainingQuota/$_totalQuota'),
+            ),
+          ),
+        ],
+      ),
+      body: pages[_tabIndex],
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (idx) {
+          _voice.stopListening();
+          _voice.stopTts();
+          setState(() {
+            _isListening = false;
+            _tabIndex = idx;
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Home'),
+          NavigationDestination(
+              icon: Icon(Icons.chat_bubble_outline),
+              selectedIcon: Icon(Icons.chat_bubble),
+              label: 'Roleplay'),
+          NavigationDestination(
+              icon: Icon(Icons.style_outlined),
+              selectedIcon: Icon(Icons.style),
+              label: 'Flashcard'),
+          NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Profile'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHomeTab() {
+    const scenarios = [
+      ('💼 Job Interview', 'Offline Q&A · Introduce yourself & answer HR questions', 'Offline'),
+      ('☕ Cafe Ordering', 'Offline Q&A · Order drinks, ask prices & pay', 'Offline'),
+      ('✈️ Airport & Travel', 'Offline Q&A · Check-in, boarding gate & immigration', 'Offline'),
+      ('💻 Freelance Client Chat', 'Offline Q&A · Discuss deadlines & project requirements', 'Offline'),
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        DropdownButtonFormField<String>(
+          value: _selectedLang,
+          decoration: const InputDecoration(
+              border: OutlineInputBorder(), labelText: 'Target Language'),
+          items: const [
+            DropdownMenuItem(value: 'en', child: Text('🇬🇧 English')),
+            DropdownMenuItem(value: 'th', child: Text('🇹🇭 Thai')),
+            DropdownMenuItem(value: 'ja', child: Text('🇯🇵 Japanese')),
+            DropdownMenuItem(value: 'ko', child: Text('🇰🇷 Korean')),
+          ],
+          onChanged: (v) => setState(() => _selectedLang = v ?? 'en'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _topicController,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            labelText: 'Quick AI Chat Topic (Optional)',
+            hintText: 'e.g. Travel, Tech Interview, Daily Life',
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+              color: const Color(0xFF0F766E),
+              borderRadius: BorderRadius.circular(18)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Ready to speak today?',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              const Text(
+                  'Online AI Tutor for any topic + gentle error correction.',
+                  style: TextStyle(color: Colors.white70)),
+              const SizedBox(height: 12),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0F766E)),
+                onPressed: _startQuickAiChat,
+                child: const Text('Start Quick AI Chat →'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        ...scenarios.map(
+          (s) => Card(
+            child: ListTile(
+              title: Text(s.$1,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(s.$2),
+              trailing: Chip(label: Text(s.$3)),
+              onTap: () => _openScenario(s.$1),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChatTab() {
+    final modeLabel = _isFreeTutorMode
+        ? (_aiTutor.hasOnlineKey
+            ? 'Online AI Tutor'
+            : 'Offline Fallback Tutor')
+        : 'Offline Scenario: $_currentScenario';
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          color: const Color(0xFFF1F5F9),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                  child: Text(_isListening
+                      ? '🎙️ Listening...'
+                      : '$modeLabel (${_selectedLang.toUpperCase()})')),
+              Row(children: [
+                const Text('Auto TTS'),
+                Switch(
+                    value: _autoTts,
+                    onChanged: (v) => setState(() => _autoTts = v))
+              ]),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: _messages.length,
+            itemBuilder: (context, i) {
+              final m = _messages[i];
+              final isUser = m['role'] == 'user';
+              final text = m['text'] ?? '';
+              final meaning = m['meaning'] ?? '';
+              final correction = m['correction'] ?? '';
+              return Align(
+                alignment:
+                    isUser ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  constraints: const BoxConstraints(maxWidth: 315),
+                  decoration: BoxDecoration(
+                    color: isUser ? const Color(0xFF0F766E) : Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: isUser ? null : Border.all(color: Colors.black12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                              child: Text(text,
+                                  style: TextStyle(
+                                      color: isUser
+                                          ? Colors.white
+                                          : Colors.black87))),
+                          if (!isUser)
+                            IconButton(
+                              icon
