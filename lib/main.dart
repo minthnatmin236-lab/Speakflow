@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'services/ai_tutor_service.dart';
 import 'services/voice_service.dart';
 
 typedef DialogueMap = Map<String, String>;
@@ -31,22 +32,50 @@ class SpeakflowShell extends StatefulWidget {
 
 class _SpeakflowShellState extends State<SpeakflowShell> {
   final VoiceService _voice = VoiceService();
+  final AiTutorService _aiTutor = AiTutorService();
   final TextEditingController _msgController = TextEditingController();
+  final TextEditingController _topicController =
+      TextEditingController(text: 'Any Topic');
 
   int _tabIndex = 0;
   String _selectedLang = 'en';
   String _currentScenario = 'Cafe Ordering';
+  bool _isFreeTutorMode = false;
+  bool _isSending = false;
   int _turnIndex = 0;
   int _remainingQuota = 8;
   int _totalQuota = 10;
   int _cardIndex = 0;
+  int _masteredCards = 0;
   bool _showBack = false;
   bool _isListening = false;
   bool _autoTts = true;
 
   final List<DialogueMap> _cards = [
-    {'front': 'Could I get an iced latte?', 'back': 'အအေးလတ်တေး တစ်ခွက်လောက် ရနိုင်မလား။'},
-    {'front': 'Nice to meet you.', 'back': 'တွေ့ရတာ ဝမ်းသာပါတယ်။'},
+    {
+      'front': 'Could I get an iced latte?',
+      'back': 'အအေးလတ်တေး တစ်ခွက်လောက် ရနိုင်မလား။',
+    },
+    {
+      'front': 'Nice to meet you.',
+      'back': 'တွေ့ရတာ ဝမ်းသာပါတယ်။',
+    },
+    {
+      'front': 'May I see your passport, please?',
+      'back': 'နိုင်ငံကူးလက်မှတ် ပြပေးနိုင်မလား။',
+    },
+    {
+      'front': 'Where is boarding gate B12?',
+      'back': 'တက်ရမယ့် ဂိတ် B12 က ဘယ်မှာလဲ။',
+    },
+    {
+      'front': 'I have two years of experience.',
+      'back': 'ကျွန်တော့်မှာ အတွေ့အကြုံ နှစ်နှစ် ရှိပါတယ်။',
+    },
+    {
+      'front': 'What is your timeline for this project?',
+      'back': 'ဒီ project အတွက် ကြာချိန် ဘယ်လောက်လဲ။',
+    },
   ];
 
   final List<DialogueMap> _messages = [
@@ -54,6 +83,7 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
       'role': 'ai',
       'text': 'Welcome! What would you like to drink today?',
       'meaning': 'ကြိုဆိုပါတယ်! ဒီနေ့ ဘာသောက်ချင်ပါသလဲ။',
+      'correction': 'အဆင်သင့်ဖြစ်ရင် စာရိုက် (သို့) mic နှိပ်ပြီး ဖြေပါ။',
     },
   ];
 
@@ -62,17 +92,17 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
       {
         'text': 'Great! Would you like that hot or iced?',
         'meaning': 'ကောင်းပါပြီ! အပူသောက်မလား အအေးသောက်မလား။',
-        'correction': '“Can I have...” လို့ သုံးရင် ပိုယဉ်ကျေးပါတယ်။',
+        'correction': '“Can I have a hot/iced latte, please?” လို့ ဖြေနိုင်ပါတယ်။',
       },
       {
         'text': 'Sure, what size would you like — small, medium, or large?',
         'meaning': 'ရပါတယ်၊ ဘယ်အရွယ်အစား ယူမလဲ — အသေး၊ အလတ်၊ ဒါမှမဟုတ် အကြီးလား။',
-        'correction': '“A medium iced latte, please.” လို့ ဖြေနိုင်ပါတယ်။',
+        'correction': '“A medium iced latte, please.” လို့ သုံးပါ။',
       },
       {
         'text': 'That will be \$4.50. Would you like to pay by card or cash?',
         'meaning': '\$4.50 ကျပါမယ်။ ကတ်နဲ့ ရှင်းမလား၊ ငွေသားနဲ့ ရှင်းမလား။',
-        'correction': 'စျေးမေးချင်ရင် “How much is that?” လို့ သုံးပါ။',
+        'correction': '“I will pay by cash, please.” လို့ ဖြေနိုင်ပါတယ်။',
       },
     ],
     'Airport & Travel': [
@@ -121,13 +151,15 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   @override
   void dispose() {
     _msgController.dispose();
+    _topicController.dispose();
     _voice.dispose();
     super.dispose();
   }
 
   void _showSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _speakSafe(String text) async {
@@ -139,11 +171,40 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
     }
   }
 
+  void _startQuickAiChat() {
+    final topic = _topicController.text.trim().isEmpty
+        ? 'Any Topic'
+        : _topicController.text.trim();
+    final greeting =
+        '[AI Tutor · $topic] Ask me anything or pick any topic to practice!';
+    setState(() {
+      _isFreeTutorMode = true;
+      _currentScenario = topic;
+      _turnIndex = 0;
+      _messages
+        ..clear()
+        ..add({
+          'role': 'ai',
+          'text': greeting,
+          'meaning':
+              'ဘယ်အကြောင်းအရာမဆို စကားပြောလေ့ကျင့်နိုင်ပါတယ်။ အမှားပါရင် ထောက်ပြပေးပါမယ်။',
+          'correction': _aiTutor.hasOnlineKey
+              ? 'Online AI Tutor အသင့်ရှိပါတယ်။'
+              : 'API key မရှိသေးပါ — Offline fallback mode နဲ့ ဆက်သွားပါမယ်။',
+        });
+      _tabIndex = 1;
+    });
+    if (_autoTts) _speakSafe(greeting);
+  }
+
   void _openScenario(String title) {
     final cleanTitle = title.replaceFirst(RegExp(r'^[^\s]+\s+'), '');
-    final key = _scenarioFlows.containsKey(cleanTitle) ? cleanTitle : 'Cafe Ordering';
-    final greeting = '[$key] Welcome! Ready to practice in ${_selectedLang.toUpperCase()}?';
+    final key =
+        _scenarioFlows.containsKey(cleanTitle) ? cleanTitle : 'Cafe Ordering';
+    final greeting =
+        '[$key] Offline Roleplay ready. Answer in ${_selectedLang.toUpperCase()}.';
     setState(() {
+      _isFreeTutorMode = false;
       _currentScenario = key;
       _turnIndex = 0;
       _messages
@@ -151,11 +212,137 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
         ..add({
           'role': 'ai',
           'text': greeting,
-          'meaning': '[$key] လေ့ကျင့်ဖို့ အဆင်သင့်ပဲလား။',
+          'meaning': '[$key] App ထဲက မေးခွန်းများအတိုင်း မေးဖြေလုပ်ပါမယ်။',
+          'correction': 'အဖြေမှားရင် ဒီနေရာမှာ ထောက်ပြပေးပါမယ်။',
         });
       _tabIndex = 1;
     });
     if (_autoTts) _speakSafe(greeting);
+  }
+
+  String _evaluateAnswer(String userText) {
+    final trimmed = userText.trim();
+    final lower = trimmed.toLowerCase();
+    final words =
+        lower.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+
+    if (lower.contains('thanks you') || lower.contains('thank you so muchh')) {
+      return '❌ Grammar: “thanks you” မဟုတ်ဘဲ “Thank you” လို့ သုံးပါ။';
+    }
+    if (lower.contains('i am agree') || lower.contains('i am disagree')) {
+      return '❌ Grammar: “I agree” / “I disagree” လို့ သုံးပါ။';
+    }
+    if (lower == 'yes' || lower == 'no') {
+      return '⚠️ တိုလွန်းပါတယ်: “Yes, I can...” ဒါမှမဟုတ် အကြောင်းရင်းလေး ထည့်ဖြေပါ။';
+    }
+
+    if (!_isFreeTutorMode) {
+      const offTopicByScenario = <String, List<String>>{
+        'Freelance Client Chat': ['coffee', 'latte', 'iced', 'passport', 'gate'],
+        'Airport & Travel': ['coffee', 'latte', 'revision', 'invoice'],
+        'Job Interview': ['coffee', 'latte', 'passport', 'boarding'],
+        'Cafe Ordering': ['revision', 'deadline', 'passport', 'boarding'],
+      };
+      final blocked =
+          offTopicByScenario[_currentScenario] ?? const <String>[];
+      if (blocked.any((bad) => lower.contains(bad))) {
+        return '❌ Off-topic: “$trimmed” က $_currentScenario နဲ့ မကိုက်ညီပါ။';
+      }
+    }
+
+    if (words.length == 1 && RegExp(r'^[a-zA-Z]+$').hasMatch(trimmed)) {
+      return '⚠️ Tip: “$trimmed” ထက် “I would say $trimmed.” လို ဝါကျအပြည့်အစုံ ဖြေကြည့်ပါ။';
+    }
+
+    if (_isFreeTutorMode) {
+      return '✅ ကောင်းပါတယ်။ ဆက်ဆွေးနွေးကြည့်ပါ။';
+    }
+
+    final flow =
+        _scenarioFlows[_currentScenario] ?? _scenarioFlows['Cafe Ordering']!;
+    final idx =
+        (_turnIndex == 0 ? 0 : _turnIndex - 1).clamp(0, flow.length - 1);
+    return flow[idx]['correction'] ?? '✅ ကောင်းပါတယ်။';
+  }
+
+  DialogueMap _buildOfflineScenarioReply(String userText) {
+    final flow =
+        _scenarioFlows[_currentScenario] ?? _scenarioFlows['Cafe Ordering']!;
+    if (_turnIndex < flow.length) {
+      final step = flow[_turnIndex];
+      _turnIndex += 1;
+      return {
+        'text': step['text'] ?? '',
+        'meaning': step['meaning'] ?? '',
+        'correction': _evaluateAnswer(userText),
+      };
+    }
+
+    final cycleIdx = (_turnIndex - flow.length) % flow.length;
+    _turnIndex += 1;
+    final base = flow[cycleIdx];
+    return {
+      'text': 'Follow-up: ${base['text']}',
+      'meaning': 'ထပ်မေးခွန်း: ${base['meaning']}',
+      'correction': _evaluateAnswer(userText),
+    };
+  }
+
+  Future<void> _sendReply() async {
+    if (_isSending) return;
+    final text = _msgController.text.trim();
+    if (text.isEmpty) return;
+    if (_remainingQuota <= 0) {
+      _showSnack('Daily limit reached. Watch an ad in Profile.');
+      return;
+    }
+
+    setState(() {
+      _isSending = true;
+      _remainingQuota -= 1;
+      _messages.add({'role': 'user', 'text': text});
+      _msgController.clear();
+    });
+
+    DialogueMap reply;
+    if (_isFreeTutorMode) {
+      final onlineTurn = await _aiTutor.askTutor(
+        langCode: _selectedLang,
+        topic: _currentScenario,
+        history: _messages,
+        userMessage: text,
+      );
+      if (onlineTurn != null) {
+        reply = {
+          'text': onlineTurn.reply,
+          'meaning': onlineTurn.meaning,
+          'correction': onlineTurn.correction,
+        };
+      } else {
+        reply = {
+          'text':
+              'Offline Tutor: Tell me more about "$text", or ask any question.',
+          'meaning': 'Offline ဖြစ်နေလို့ အခြေခံအတိုင်း ဆက်ပြောနေပါတယ်။',
+          'correction': _evaluateAnswer(text),
+        };
+      }
+    } else {
+      reply = _buildOfflineScenarioReply(text);
+    }
+
+    final aiReply = reply['text'] ?? 'Let us continue.';
+    if (!mounted) return;
+    setState(() {
+      _messages.add({
+        'role': 'ai',
+        'text': aiReply,
+        'meaning': reply['meaning'] ?? '',
+        'correction': reply['correction'] ?? '',
+      });
+      _isSending = false;
+    });
+
+    if (_autoTts) _speakSafe(aiReply);
   }
 
   Future<void> _toggleMic() async {
@@ -173,7 +360,8 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
           if (!mounted) return;
           setState(() {
             _msgController.text = words;
-            _msgController.selection = TextSelection.fromPosition(TextPosition(offset: words.length));
+            _msgController.selection = TextSelection.fromPosition(
+                TextPosition(offset: words.length));
           });
           if (isFinal) {
             setState(() => _isListening = false);
@@ -187,59 +375,39 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
     }
   }
 
-  DialogueMap _buildNextReply(String userText) {
-    final lower = userText.toLowerCase().trim();
-    if (lower == 'can i have' || lower == 'i want') {
-      return {
-        'text': 'Sure! What item would you like to order?',
-        'meaning': 'ရပါတယ်! ဘယ်အရာကို မှာချင်တာလဲ။',
-        'correction': '“Can I have an iced coffee, please?” လို့ အပြည့်အစုံ ပြောပါ။',
-      };
-    }
-
-    final flow = _scenarioFlows[_currentScenario] ?? _scenarioFlows['Cafe Ordering']!;
-    if (_turnIndex < flow.length) {
-      final step = flow[_turnIndex];
-      _turnIndex += 1;
-      return step;
-    }
-
-    return {
-      'text': 'Great practice! Want to try another scenario from Home?',
-      'meaning': 'ကောင်းကောင်း လေ့ကျင့်နိုင်ခဲ့ပါတယ်! Home က ဇာတ်ညွှန်းသစ် စမ်းမလား။',
-      'correction': 'ဝါကျအဆုံးမှာ polite tone နဲ့ အဆုံးသတ်နိုင်ပါတယ်။',
-    };
-  }
-
-  void _sendReply() {
-    final text = _msgController.text.trim();
-    if (text.isEmpty) return;
-    if (_remainingQuota <= 0) {
-      _showSnack('Daily limit reached. Watch an ad in Profile.');
-      return;
-    }
-    final reply = _buildNextReply(text);
-    final aiReply = reply['text'] ?? 'Great! Let us continue.';
+  void _rateFlashcard(String rating) {
+    if (_cards.isEmpty) return;
+    final idx = _cardIndex % _cards.length;
+    final current = _cards[idx];
     setState(() {
-      _remainingQuota -= 1;
-      _messages.add({'role': 'user', 'text': text});
-      _messages.add({
-        'role': 'ai',
-        'text': aiReply,
-        'meaning': reply['meaning'] ?? '',
-        'correction': reply['correction'] ?? '',
-      });
-      _msgController.clear();
+      if (rating == 'hard') {
+        _cards.removeAt(idx);
+        _cards.add(current);
+        _showSnack('Hard: ဒီကဒ်ကို နောက်မှ ထပ်လေ့ကျင့်ပါမယ်။');
+      } else if (rating == 'good') {
+        _cardIndex = (_cardIndex + 1) % _cards.length;
+        _showSnack('Good: နောက်ကဒ်ကို ဆက်ကြည့်ပါ။');
+      } else {
+        _masteredCards += 1;
+        _cardIndex = (_cardIndex + 1) % _cards.length;
+        _showSnack('Easy: Mastered $_masteredCards cards!');
+      }
+      _showBack = false;
     });
-    if (_autoTts) _speakSafe(aiReply);
   }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_buildHomeTab(), _buildChatTab(), _buildFlashcardTab(), _buildProfileTab()];
+    final pages = [
+      _buildHomeTab(),
+      _buildChatTab(),
+      _buildFlashcardTab(),
+      _buildProfileTab(),
+    ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Speakflow', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text('Speakflow',
+            style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           const Chip(label: Text('🔥 3')),
           const SizedBox(width: 6),
@@ -264,28 +432,41 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
           });
         },
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Roleplay'),
-          NavigationDestination(icon: Icon(Icons.style_outlined), selectedIcon: Icon(Icons.style), label: 'Flashcard'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+          NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Home'),
+          NavigationDestination(
+              icon: Icon(Icons.chat_bubble_outline),
+              selectedIcon: Icon(Icons.chat_bubble),
+              label: 'Roleplay'),
+          NavigationDestination(
+              icon: Icon(Icons.style_outlined),
+              selectedIcon: Icon(Icons.style),
+              label: 'Flashcard'),
+          NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Profile'),
         ],
       ),
     );
   }
 
   Widget _buildHomeTab() {
-    final scenarios = [
-      ('💼 Job Interview', 'Introduce yourself & answer HR questions', 'Free'),
-      ('☕ Cafe Ordering', 'Order drinks, ask prices & pay', 'Free'),
-      ('✈️ Airport & Travel', 'Check-in, boarding gate & immigration', 'Ad Unlock'),
-      ('💻 Freelance Client Chat', 'Discuss deadlines & project requirements', 'Free'),
+    const scenarios = [
+      ('💼 Job Interview', 'Offline Q&A · Introduce yourself & answer HR questions', 'Offline'),
+      ('☕ Cafe Ordering', 'Offline Q&A · Order drinks, ask prices & pay', 'Offline'),
+      ('✈️ Airport & Travel', 'Offline Q&A · Check-in, boarding gate & immigration', 'Offline'),
+      ('💻 Freelance Client Chat', 'Offline Q&A · Discuss deadlines & project requirements', 'Offline'),
     ];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         DropdownButtonFormField<String>(
           value: _selectedLang,
-          decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Target Language'),
+          decoration: const InputDecoration(
+              border: OutlineInputBorder(), labelText: 'Target Language'),
           items: const [
             DropdownMenuItem(value: 'en', child: Text('🇬🇧 English')),
             DropdownMenuItem(value: 'th', child: Text('🇹🇭 Thai')),
@@ -294,20 +475,39 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
           ],
           onChanged: (v) => setState(() => _selectedLang = v ?? 'en'),
         ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _topicController,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            labelText: 'Quick AI Chat Topic (Optional)',
+            hintText: 'e.g. Travel, Tech Interview, Daily Life',
+          ),
+        ),
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: const Color(0xFF0F766E), borderRadius: BorderRadius.circular(18)),
+          decoration: BoxDecoration(
+              color: const Color(0xFF0F766E),
+              borderRadius: BorderRadius.circular(18)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Ready to speak today?', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+              const Text('Ready to speak today?',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              const Text('Voice roleplay + Burmese meaning + correction.', style: TextStyle(color: Colors.white70)),
+              const Text(
+                  'Online AI Tutor for any topic + gentle error correction.',
+                  style: TextStyle(color: Colors.white70)),
               const SizedBox(height: 12),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF0F766E)),
-                onPressed: () => _openScenario('Cafe Ordering'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF0F766E)),
+                onPressed: _startQuickAiChat,
                 child: const Text('Start Quick AI Chat →'),
               ),
             ],
@@ -317,7 +517,8 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
         ...scenarios.map(
           (s) => Card(
             child: ListTile(
-              title: Text(s.$1, style: const TextStyle(fontWeight: FontWeight.bold)),
+              title: Text(s.$1,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
               subtitle: Text(s.$2),
               trailing: Chip(label: Text(s.$3)),
               onTap: () => _openScenario(s.$1),
@@ -329,6 +530,11 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   }
 
   Widget _buildChatTab() {
+    final modeLabel = _isFreeTutorMode
+        ? (_aiTutor.hasOnlineKey
+            ? 'Online AI Tutor'
+            : 'Offline Fallback Tutor')
+        : 'Offline Scenario: $_currentScenario';
     return Column(
       children: [
         Container(
@@ -337,8 +543,16 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(_isListening ? '🎙️ Listening...' : 'Voice Ready (${_selectedLang.toUpperCase()})'),
-              Row(children: [const Text('Auto TTS'), Switch(value: _autoTts, onChanged: (v) => setState(() => _autoTts = v))]),
+              Expanded(
+                  child: Text(_isListening
+                      ? '🎙️ Listening...'
+                      : '$modeLabel (${_selectedLang.toUpperCase()})')),
+              Row(children: [
+                const Text('Auto TTS'),
+                Switch(
+                    value: _autoTts,
+                    onChanged: (v) => setState(() => _autoTts = v))
+              ]),
             ],
           ),
         ),
@@ -353,7 +567,8 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
               final meaning = m['meaning'] ?? '';
               final correction = m['correction'] ?? '';
               return Align(
-                alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                alignment:
+                    isUser ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(12),
@@ -368,101 +583,13 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
                     children: [
                       Row(
                         children: [
-                          Expanded(child: Text(text, style: TextStyle(color: isUser ? Colors.white : Colors.black87))),
+                          Expanded(
+                              child: Text(text,
+                                  style: TextStyle(
+                                      color: isUser
+                                          ? Colors.white
+                                          : Colors.black87))),
                           if (!isUser)
                             IconButton(
-                              icon: const Icon(Icons.volume_up, size: 18, color: Color(0xFF0F766E)),
-                              onPressed: () => _speakSafe(text),
-                            ),
-                        ],
-                      ),
-                      if (!isUser && meaning.isNotEmpty) Text('🇲🇲 $meaning', style: const TextStyle(fontSize: 12)),
-                      if (!isUser && correction.isNotEmpty)
-                        Text('✏️ $correction', style: const TextStyle(fontSize: 12, color: Color(0xFF78350F))),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                IconButton.filledTonal(onPressed: _toggleMic, icon: Icon(_isListening ? Icons.stop : Icons.mic)),
-                const SizedBox(width: 6),
-                Expanded(child: TextField(controller: _msgController, decoration: const InputDecoration(hintText: 'Speak or type...', border: OutlineInputBorder()))),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: _sendReply, child: const Text('Send')),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFlashcardTab() {
-    final c = _cards[_cardIndex % _cards.length];
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () => setState(() => _showBack = !_showBack),
-              child: Card(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(_showBack ? c['back']! : c['front']!, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: OutlinedButton(onPressed: () => setState(() { _cardIndex++; _showBack = false; }), child: const Text('Hard'))),
-              const SizedBox(width: 8),
-              Expanded(child: OutlinedButton(onPressed: () => setState(() { _cardIndex++; _showBack = false; }), child: const Text('Good'))),
-              const SizedBox(width: 8),
-              Expanded(child: FilledButton(onPressed: () => setState(() { _cardIndex++; _showBack = false; }), child: const Text('Easy'))),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProfileTab() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('⚡ Remaining: $_remainingQuota/$_totalQuota'),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF59E0B)),
-                    onPressed: () => setState(() { _remainingQuota += 5; _totalQuota += 5; }),
-                    child: const Text('▶ Watch Rewarded Ad (+5 Replies)'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+                              icon: const Icon(Icons.volume_up,
+            
