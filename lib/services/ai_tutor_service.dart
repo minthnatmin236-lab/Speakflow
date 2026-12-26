@@ -25,7 +25,7 @@ class AiTutorService {
   Future<TutorTurn?> askTutor({
     required String langCode,
     required String topic,
-    required ChatHistory history,
+    required List history,
     required String userMessage,
   }) async {
     if (!hasOnlineKey) return null;
