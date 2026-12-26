@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+typedef ChatHistory = List>;
+
 class TutorTurn {
   final String reply;
   final String meaning;
@@ -24,7 +26,7 @@ class AiTutorService {
   Future<TutorTurn?> askTutor({
     required String langCode,
     required String topic,
-    required List> history,
+    required ChatHistory history,
     required String userMessage,
   }) async {
     if (!hasOnlineKey) return null;
