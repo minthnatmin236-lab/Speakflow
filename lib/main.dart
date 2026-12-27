@@ -560,7 +560,32 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
             ],
           ),
         ),
-        Expanded(
+                 if (_aiTutor.lastError != null && _aiTutor.lastError!.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.red.shade50,
+                border: Border.all(color: Colors.red.shade300),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Groq Error: ${_aiTutor.lastError}',
+                      style: TextStyle(color: Colors.red.shade900, fontSize: 12),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+ Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: _messages.length,
