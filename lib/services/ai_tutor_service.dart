@@ -50,6 +50,7 @@ class AiTutorService {
     required String prompt,
     String topic = 'Any Topic',
     String languageCode = 'EN',
+    List<dynamic>? history,
     String systemPrompt =
         'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) {
@@ -57,6 +58,7 @@ class AiTutorService {
       userMessage: prompt,
       topic: topic,
       languageCode: languageCode,
+      history: history,
       systemPrompt: systemPrompt,
     );
   }
@@ -65,6 +67,7 @@ class AiTutorService {
     required String userMessage,
     String topic = 'Any Topic',
     String languageCode = 'EN',
+    List<dynamic>? history,
     String systemPrompt =
         'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) async {
@@ -85,6 +88,7 @@ class AiTutorService {
           userMessage: userMessage,
           topic: topic,
           languageCode: languageCode,
+          history: history,
           systemPrompt: systemPrompt,
         );
       }
@@ -93,6 +97,7 @@ class AiTutorService {
         userMessage: userMessage,
         topic: topic,
         languageCode: languageCode,
+        history: history,
         systemPrompt: systemPrompt,
       );
     } catch (_) {
@@ -111,14 +116,45 @@ class AiTutorService {
     return loadSavedKey();
   }
 
+  List> _normalizeHistory(List<dynamic>? history) {
+    if (history == null || history.isEmpty) return const [];
+    final result = >[];
+    for (final item in history) {
+      if (item is Map) {
+        final rawRole = (item['role'] ?? item['sender'] ?? '').toString().toLowerCase();
+        final text = (item['content'] ?? item['text'] ?? item['message'] ?? '')
+            .toString()
+            .trim();
+        if (text.isEmpty) continue;
+        final role = (rawRole == 'assistant' || rawRole == 'ai' || rawRole == 'model' || rawRole == 'bot')
+            ? 'assistant'
+            : 'user';
+        result.add({'role': role, 'content': text});
+      }
+    }
+    return result.length > 10 ? result.sublist(result.length - 10) : result;
+  }
+
   Future<String> _callGroq({
     required String apiKey,
     required String userMessage,
     required String topic,
     required String languageCode,
+    List<dynamic>? history,
     required String systemPrompt,
   }) async {
     final uri = Uri.parse('https://api.groq.com/openai/v1/chat/completions');
+    final normalizedHistory = _normalizeHistory(history);
+
+    final messages = >[
+      {
+        'role': 'system',
+        'content': '$systemPrompt Topic: $topic. Language: $languageCode.',
+      },
+      ...normalizedHistory,
+      {'role': 'user', 'content': userMessage},
+    ];
+
     final response = await http
         .post(
           uri,
@@ -128,13 +164,7 @@ class AiTutorService {
           },
           body: jsonEncode({
             'model': _defaultGroqModel,
-            'messages': [
-              {
-                'role': 'system',
-                'content': '$systemPrompt Topic: $topic. Language: $languageCode.',
-              },
-              {'role': 'user', 'content': userMessage},
-            ],
+            'messages': messages,
             'temperature': 0.7,
           }),
         )
@@ -176,11 +206,28 @@ class AiTutorService {
     required String userMessage,
     required String topic,
     required String languageCode,
+    List<dynamic>? history,
     required String systemPrompt,
   }) async {
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$_defaultGeminiModel:generateContent?key=$apiKey',
     );
+
+    final contents = >[
+      for (final msg in _normalizeHistory(history))
+        {
+          'role': msg['role'] == 'assistant' ? 'model' : 'user',
+          'parts': [
+            {'text': msg['content']},
+          ],
+        },
+      {
+        'role': 'user',
+        'parts': [
+          {'text': userMessage},
+        ],
+      },
+    ];
 
     final response = await http
         .post(
@@ -195,14 +242,7 @@ class AiTutorService {
                 },
               ],
             },
-            'contents': [
-              {
-                'role': 'user',
-                'parts': [
-                  {'text': userMessage},
-                ],
-              },
-            ],
+            'contents': contents,
             'generationConfig': {'temperature': 0.7},
           }),
         )
