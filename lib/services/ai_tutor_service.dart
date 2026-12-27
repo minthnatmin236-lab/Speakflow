@@ -92,15 +92,15 @@ class AiTutorService {
         history: history,
         systemPrompt: systemPrompt,
       );
-    } catch (_) {
+        } catch (e) {
       return _buildOfflineFallback(
         userMessage: userMessage,
         topic: topic,
         languageCode: languageCode,
-        reason:
-            'Offline fallback mode ဖြင့် ဆက်သွားနေပါသည်။ Groq API key သို့မဟုတ် network ကို စစ်ဆေးပါ။',
+        reason: 'Groq error: $e',
       );
     }
+    
   }
 
   Future<String> _ensureKey() async {
