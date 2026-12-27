@@ -727,7 +727,104 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        ByokSettingsCard(onChanged: () => setState(() {})),
       ],
     );
   }
+  class ByokSettingsCard extends StatefulWidget {
+  final VoidCallback? onChanged;
+
+  const ByokSettingsCard({super.key, this.onChanged});
+
+  @override
+  State<ByokSettingsCard> createState() => _ByokSettingsCardState();
 }
+
+class _ByokSettingsCardState extends State<ByokSettingsCard> {
+  final AiTutorService _tutor = AiTutorService();
+  late final TextEditingController _controller;
+  bool _obscure = true;
+  String _status = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: _tutor.currentSavedKey);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await AiTutorService.saveUserKey(_controller.text);
+    if (!mounted) return;
+    setState(() => _status = 'API Key သိမ်းဆည်းပြီးပါပြီ။');
+    widget.onChanged?.call();
+  }
+
+  Future<void> _clear() async {
+    await AiTutorService.clearUserKey();
+    _controller.clear();
+    if (!mounted) return;
+    setState(() => _status = 'သိမ်းထားသော Key ကို ဖျက်လိုက်ပါပြီ။');
+    widget.onChanged?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _tutor.hasOnlineKey;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              active
+                  ? 'BYOK Status: Online Ready'
+                  : 'BYOK Status: Offline Fallback',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            const Text('၁။ Google AI Studio တွင် Gemini API key ရယူပါ။'),
+            const Text('၂။ အောက်က ကွက်ထဲသို့ API key ကို paste ထည့်ပါ။'),
+            const Text('၃။ Save နှိပ်ပြီး Tutor tab တွင် စမ်းသပ်ပြောဆိုပါ။'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              obscureText: _obscure,
+              decoration: InputDecoration(
+                labelText: 'Gemini API Key',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscure ? Icons.visibility : Icons.visibility_off,
+                  ),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                FilledButton(onPressed: _save, child: const Text('Save Key')),
+                const SizedBox(width: 8),
+                OutlinedButton(onPressed: _clear, child: const Text('Clear')),
+              ],
+            ),
+            if (_status.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(_status),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+  
