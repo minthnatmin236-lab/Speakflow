@@ -794,42 +794,14 @@ class _ByokSettingsCardState extends State<ByokSettingsCard> {
                   : 'BYOK Status: Offline Fallback',
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
-            const Text('၁။ Google AI Studio တွင် Gemini API key ရယူပါ။'),
-            const Text('၂။ အောက်က ကွက်ထဲသို့ API key ကို paste ထည့်ပါ။'),
-            const Text('၃။ Save နှိပ်ပြီး Tutor tab တွင် စမ်းသပ်ပြောဆိုပါ။'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              obscureText: _obscure,
-              decoration: InputDecoration(
-                labelText: 'Gemini API Key',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscure ? Icons.visibility : Icons.visibility_off,
-                  ),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                FilledButton(onPressed: _save, child: const Text('Save Key')),
-                const SizedBox(width: 8),
-                OutlinedButton(onPressed: _clear, child: const Text('Clear')),
-              ],
-            ),
-            if (_status.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(_status),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-  
+                      const SizedBox(height: 8),
+          const Text('၁။ Groq Console (console.groq.com) တွင် Groq API key ရယူပါ။'),
+          const Text('၂။ အောက်က ကွက်ထဲသို့ Groq API key (gsk_...) ကို paste ထည့်ပါ။'),
+          const Text('၃။ Save နှိပ်ပြီး Roleplay tab တွင် စပြီး conversation လုပ်နိုင်ပါပြီ။'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            obscureText: _obscure,
+            decoration: InputDecoration(
+              labelText: 'Groq API Key',
+              border: const OutlineInputBorder(),
