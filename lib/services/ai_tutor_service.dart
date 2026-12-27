@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class AiTutorService {
   static const String _prefsKey = 'speakflow_byok_api_key';
-  static const String _defaultGroqModel = 'llama-3.3-70b-versatile';
+  static const String _defaultGroqModel = 'llama-3.1-8b-instant';
   static const String _groqEndpoint =
       'https://api.groq.com/openai/v1/chat/completions';
 
@@ -92,7 +92,7 @@ class AiTutorService {
         history: history,
         systemPrompt: systemPrompt,
       );
-        } catch (e) {
+    } catch (e) {
       return _buildOfflineFallback(
         userMessage: userMessage,
         topic: topic,
@@ -100,7 +100,6 @@ class AiTutorService {
         reason: 'Groq error: $e',
       );
     }
-    
   }
 
   Future<String> _ensureKey() async {
