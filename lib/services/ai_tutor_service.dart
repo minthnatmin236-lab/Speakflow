@@ -6,7 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AiTutorService {
   static const String _prefsKey = 'speakflow_byok_api_key';
   static const String _defaultGroqModel = 'llama-3.3-70b-versatile';
-  static const String _defaultGeminiModel = 'gemini-2.0-flash';
+  static const String _groqEndpoint =
+      'https://api.groq.com/openai/v1/chat/completions';
 
   static String? _cachedKey;
 
@@ -42,8 +43,7 @@ class AiTutorService {
   String get providerLabel {
     final key = currentSavedKey.trim();
     if (key.isEmpty) return 'Offline Fallback';
-    if (key.startsWith('gsk_')) return 'Groq Online';
-    return 'Gemini Online';
+    return 'Groq Online';
   }
 
   Future<String> askTutor({
@@ -79,22 +79,12 @@ class AiTutorService {
         userMessage: userMessage,
         topic: topic,
         languageCode: languageCode,
-        reason: 'API key မရှိသေးပါ — Offline fallback mode နဲ့ ဆက်သွားပါမယ်။',
+        reason: 'Groq API key မရှိသေးပါ — Offline fallback mode နဲ့ ဆက်သွားပါမယ်။',
       );
     }
 
     try {
-      if (key.startsWith('gsk_')) {
-        return await _callGroq(
-          apiKey: key,
-          userMessage: userMessage,
-          topic: topic,
-          languageCode: languageCode,
-          history: history,
-          systemPrompt: systemPrompt,
-        );
-      }
-      return await _callGemini(
+      return await _callGroq(
         apiKey: key,
         userMessage: userMessage,
         topic: topic,
@@ -108,7 +98,7 @@ class AiTutorService {
         topic: topic,
         languageCode: languageCode,
         reason:
-            'Offline fallback mode ဖြင့် ဆက်သွားနေပါသည်။ API key သို့မဟုတ် network ကို စစ်ဆေးပါ။',
+            'Offline fallback mode ဖြင့် ဆက်သွားနေပါသည်။ Groq API key သို့မဟုတ် network ကို စစ်ဆေးပါ။',
       );
     }
   }
@@ -150,7 +140,7 @@ class AiTutorService {
     List<dynamic>? history,
     required String systemPrompt,
   }) async {
-    final uri = Uri.parse('https://api.groq.com/openai/v1/chat/completions');
+    final uri = Uri.parse(_groqEndpoint);
     final normalizedHistory = _normalizeHistory(history);
 
     final messages = >[
@@ -187,7 +177,7 @@ class AiTutorService {
     }
 
     final choices = decoded['choices'];
-    if (choices is! List<dynamic> || choices.isEmpty) {
+    if (choices is! List || choices.isEmpty) {
       throw Exception('Groq returned empty choices');
     }
 
@@ -206,94 +196,6 @@ class AiTutorService {
       throw Exception('Groq returned empty content');
     }
     return content;
-  }
-
-  Future<String> _callGemini({
-    required String apiKey,
-    required String userMessage,
-    required String topic,
-    required String languageCode,
-    List<dynamic>? history,
-    required String systemPrompt,
-  }) async {
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$_defaultGeminiModel:generateContent?key=$apiKey',
-    );
-
-    final contents = >[
-      for (final msg in _normalizeHistory(history))
-        {
-          'role': msg['role'] == 'assistant' ? 'model' : 'user',
-          'parts': [
-            {'text': msg['content']},
-          ],
-        },
-      {
-        'role': 'user',
-        'parts': [
-          {'text': userMessage},
-        ],
-      },
-    ];
-
-    final response = await http
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'systemInstruction': {
-              'parts': [
-                {
-                  'text':
-                      '$systemPrompt Topic: $topic. Language: $languageCode.',
-                },
-              ],
-            },
-            'contents': contents,
-            'generationConfig': {'temperature': 0.7},
-          }),
-        )
-        .timeout(const Duration(seconds: 25));
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('Gemini HTTP ${response.statusCode}: ${response.body}');
-    }
-
-    final decoded = jsonDecode(response.body);
-    if (decoded is! Map<String, dynamic>) {
-      throw Exception('Invalid Gemini JSON payload');
-    }
-
-    final candidates = decoded['candidates'];
-    if (candidates is! List<dynamic> || candidates.isEmpty) {
-      throw Exception('Gemini returned empty candidates');
-    }
-
-    final first = candidates.first;
-    if (first is! Map<String, dynamic>) {
-      throw Exception('Invalid Gemini candidate');
-    }
-
-    final content = first['content'];
-    if (content is! Map<String, dynamic>) {
-      throw Exception('Invalid Gemini content');
-    }
-
-    final parts = content['parts'];
-    if (parts is! List<dynamic> || parts.isEmpty) {
-      throw Exception('Gemini returned empty parts');
-    }
-
-    final text = parts
-        .whereType>()
-        .map((p) => (p['text'] as String? ?? '').trim())
-        .where((t) => t.isNotEmpty)
-        .join('\n');
-
-    if (text.isEmpty) {
-      throw Exception('Gemini returned empty text');
-    }
-    return text;
   }
 
   String _buildOfflineFallback({
