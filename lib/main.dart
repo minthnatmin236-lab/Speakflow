@@ -304,32 +304,34 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
       _msgController.clear();
     });
 
-    DialogueMap reply;
-    if (_isFreeTutorMode) {
-                    final onlineTurn = await _aiTutor.askTutor(
-                prompt: text,
-                topic: _currentScenario,
-                history: _messages,
-                langCode: _selectedLang,
-              );
-      
-      if (onlineTurn != null) {
-        reply = {
-          'text': onlineTurn.reply,
-          'meaning': onlineTurn.meaning,
-          'correction': onlineTurn.correction,
-        };
+          DialogueMap reply;
+      if (_isFreeTutorMode) {
+        final onlineReply = (await _aiTutor.askTutor(
+          prompt: text,
+          topic: _currentScenario,
+          history: _messages,
+          langCode: _selectedLang,
+        ))
+            .trim();
+
+        if (onlineReply.isNotEmpty) {
+          reply = {
+            'text': onlineReply,
+            'meaning': '${_aiTutor.providerLabel} မှ ပြန်ဖြေချက်',
+            'correction': _evaluateAnswer(text),
+          };
+        } else {
+          reply = {
+            'text':
+                'Offline Tutor: Tell me more about "$text", or ask any question.',
+            'meaning': 'Offline ဖြစ်နေလို့ အခြေခံအတိုင်း ဆက်ပြောနေပါတယ်။',
+            'correction': _evaluateAnswer(text),
+          };
+        }
       } else {
-        reply = {
-          'text':
-              'Offline Tutor: Tell me more about "$text", or ask any question.',
-          'meaning': 'Offline ဖြစ်နေလို့ အခြေခံအတိုင်း ဆက်ပြောနေပါတယ်။',
-          'correction': _evaluateAnswer(text),
-        };
+        reply = _buildOfflineScenarioReply(text);
       }
-    } else {
-      reply = _buildOfflineScenarioReply(text);
-    }
+
 
     final aiReply = reply['text'] ?? 'Let us continue.';
     if (!mounted) return;
