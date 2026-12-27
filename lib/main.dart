@@ -729,11 +729,14 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
         ),
         const SizedBox(height: 12),
         ByokSettingsCard(onChanged: () => setState(() {})),
-      ],
-    );
+        ],
+      );
+    }
   }
+
   class ByokSettingsCard extends StatefulWidget {
-  final VoidCallback? onChanged;
+    final VoidCallback? onChanged;
+    
 
   const ByokSettingsCard({super.key, this.onChanged});
 
