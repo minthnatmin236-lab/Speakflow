@@ -317,7 +317,7 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
         if (onlineReply.isNotEmpty) {
           reply = {
             'text': onlineReply,
-            'meaning': '${_aiTutor.providerLabel} မှ ပြန်ဖြေချက်',
+            'meaning': '', 
             'correction': _evaluateAnswer(text),
           };
         } else {
