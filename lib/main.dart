@@ -804,4 +804,31 @@ class _ByokSettingsCardState extends State<ByokSettingsCard> {
             obscureText: _obscure,
             decoration: InputDecoration(
               labelText: 'Groq API Key',
-              border: const OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscure ? Icons.visibility : Icons.visibility_off,
+                ),
+                onPressed: () => setState(() => _obscure = !_obscure),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              FilledButton(onPressed: _save, child: const Text('Save Key')),
+              const SizedBox(width: 8),
+              OutlinedButton(onPressed: _clear, child: const Text('Clear')),
+            ],
+          ),
+          if (_status.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(_status),
+          ],
+        ],
+      ),
+    ),
+  );
+  }
+}
+
