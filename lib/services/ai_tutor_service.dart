@@ -51,7 +51,7 @@ class AiTutorService {
     String topic = 'Any Topic',
     String languageCode = 'EN',
     String? langCode,
-    List<dynamic>? history,
+    List? history,
     String systemPrompt =
         'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) {
@@ -69,7 +69,7 @@ class AiTutorService {
     required String userMessage,
     String topic = 'Any Topic',
     String languageCode = 'EN',
-    List<dynamic>? history,
+    List? history,
     String systemPrompt =
         'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) async {
@@ -108,9 +108,9 @@ class AiTutorService {
     return loadSavedKey();
   }
 
-  List> _normalizeHistory(List<dynamic>? history) {
+  List _normalizeHistory(List? history) {
     if (history == null || history.isEmpty) return const [];
-    final result = >[];
+    final result = [];
     for (final item in history) {
       if (item is Map) {
         final rawRole =
@@ -137,13 +137,13 @@ class AiTutorService {
     required String userMessage,
     required String topic,
     required String languageCode,
-    List<dynamic>? history,
+    List? history,
     required String systemPrompt,
   }) async {
     final uri = Uri.parse(_groqEndpoint);
     final normalizedHistory = _normalizeHistory(history);
 
-    final messages = >[
+    final messages = [
       {
         'role': 'system',
         'content': '$systemPrompt Topic: $topic. Language: $languageCode.',
@@ -172,7 +172,7 @@ class AiTutorService {
     }
 
     final decoded = jsonDecode(response.body);
-    if (decoded is! Map<String, dynamic>) {
+    if (decoded is! Map) {
       throw Exception('Invalid Groq JSON payload');
     }
 
@@ -182,16 +182,16 @@ class AiTutorService {
     }
 
     final first = choices.first;
-    if (first is! Map<String, dynamic>) {
+    if (first is! Map) {
       throw Exception('Invalid Groq choice item');
     }
 
     final message = first['message'];
-    if (message is! Map<String, dynamic>) {
+    if (message is! Map) {
       throw Exception('Invalid Groq message object');
     }
 
-    final content = (message['content'] as String? ?? '').trim();
+    final content = (message['content']?.toString() ?? '').trim();
     if (content.isEmpty) {
       throw Exception('Groq returned empty content');
     }
