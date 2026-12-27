@@ -306,12 +306,13 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
 
     DialogueMap reply;
     if (_isFreeTutorMode) {
-      final onlineTurn = await _aiTutor.askTutor(
-        langCode: _selectedLang,
-        topic: _currentScenario,
-        history: _messages,
-        userMessage: text,
-      );
+                    final onlineTurn = await _aiTutor.askTutor(
+                prompt: text,
+                topic: _currentScenario,
+                history: _messages,
+                langCode: _selectedLang,
+              );
+      
       if (onlineTurn != null) {
         reply = {
           'text': onlineTurn.reply,
