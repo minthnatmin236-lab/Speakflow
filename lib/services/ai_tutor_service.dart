@@ -23,7 +23,9 @@ class AiTutorService {
   static List<String> _cachedModelIds = [];
   static String? _cachedModelKey;
   static String? _activeModel;
-
+  static String? _lastError;
+  String? get lastError => _lastError;
+  
   String get currentSavedKey => _cachedKey ?? '';
 
   bool get hasOnlineKey => (_cachedKey ?? '').trim().isNotEmpty;
@@ -56,22 +58,25 @@ class AiTutorService {
     await prefs.remove(_prefsKey);
     _cachedKey = '';
     _clearModelCache();
-  }
-
-  static void _clearModelCache() {
+  } static void _clearModelCache() {
     _cachedModelIds = [];
     _cachedModelKey = null;
     _activeModel = null;
+    _lastError = null;
   }
 
   String get providerLabel {
     final key = currentSavedKey.trim();
     if (key.isEmpty) return 'Offline Fallback';
+    if (_lastError != null && _lastError!.isNotEmpty) {
+      return 'Groq Error (Fallback)';
+    }
     if (_activeModel != null && _activeModel!.isNotEmpty) {
       return 'Groq Online (${_activeModel!})';
     }
     return 'Groq Online';
   }
+
 
   Future<String> askTutor({
     required String prompt,
@@ -101,7 +106,8 @@ class AiTutorService {
         'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) async {
     final key = (await _ensureKey()).trim();
-    if (key.isEmpty) {
+        if (key.isEmpty) {
+      _lastError = null;
       return _buildOfflineFallback(
         userMessage: userMessage,
         topic: topic,
@@ -111,7 +117,7 @@ class AiTutorService {
     }
 
     try {
-      return await _callGroqWithAutoModel(
+      final reply = await _callGroqWithAutoModel(
         apiKey: key,
         userMessage: userMessage,
         topic: topic,
@@ -119,7 +125,10 @@ class AiTutorService {
         history: history,
         systemPrompt: systemPrompt,
       );
+      _lastError = null;
+      return reply;
     } catch (e) {
+      _lastError = e.toString();
       return _buildOfflineFallback(
         userMessage: userMessage,
         topic: topic,
@@ -127,6 +136,7 @@ class AiTutorService {
         reason: 'Groq error: $e',
       );
     }
+
   }
 
   Future<String> _ensureKey() async {
