@@ -403,11 +403,12 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      _buildHomeTab(),
-      _buildChatTab(),
-      _buildFlashcardTab(),
-      _buildProfileTab(),
-    ];
+  _buildHomeTab(),
+  _buildChatTab(),
+  _buildGrammarTab(),
+  _buildProfileTab(),
+];
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('Speakflow',
@@ -444,10 +445,12 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
               icon: Icon(Icons.chat_bubble_outline),
               selectedIcon: Icon(Icons.chat_bubble),
               label: 'Roleplay'),
-          NavigationDestination(
-              icon: Icon(Icons.style_outlined),
-              selectedIcon: Icon(Icons.style),
-              label: 'Flashcard'),
+                  NavigationDestination(
+          icon: Icon(Icons.menu_book_outlined),
+          selectedIcon: Icon(Icons.menu_book),
+          label: 'Grammar',
+        ),
+          
           NavigationDestination(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person),
