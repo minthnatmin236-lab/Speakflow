@@ -668,59 +668,191 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
     );
   }
 
-  Widget _buildFlashcardTab() {
-    final c = _cards[_cardIndex % _cards.length];
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Card ${(_cardIndex % _cards.length) + 1}/${_cards.length}'),
-              Text('Mastered: $_masteredCards'),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => setState(() => _showBack = !_showBack),
-              child: Card(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(_showBack ? c['back']! : c['front']!,
-                        textAlign: TextAlign.center,
+Widget _buildGrammarTab() {
+  final mistakes = _messages
+      .where(
+        (m) =>
+            m['role'] == 'ai' &&
+            (m['correction'] ?? '').toString().trim().isNotEmpty,
+      )
+      .toList()
+      .reversed
+      .toList();
+
+  const rules = [
+    (
+      '1. Experience & Present Perfect',
+      'I have worked in sales for three years.',
+      'I am three years experience.',
+      'အတွေ့အကြုံကို ပြောတဲ့အခါ "I am..." မသုံးဘဲ Present Perfect (have/has + V3) သို့မဟုတ် "I have X years of experience." ကို သုံးပါ။',
+    ),
+    (
+      '2. Subject-Verb Agreement (Singular)',
+      'This quote includes one revision.',
+      'This quote include one revision.',
+      'Subject က တစ်ခုတည်း (singular) ဖြစ်နေရင် Present Simple မှာ verb နောက် -s/-es ထည့်ရပါတယ်။',
+    ),
+    (
+      '3. Agreeing Correctly',
+      'I agree with your suggestion.',
+      'I am agree. / I agree to you.',
+      'agree က verb ဖြစ်လို့ "am" မထည့်ရပါ။ လူနဲ့ဆို "agree with", အကြံဉာဏ်/အစီအစဉ်နဲ့ဆို "agree with / on" သုံးပါ။',
+    ),
+    (
+      '4. Polite Requests (Could / Would)',
+      'Could you clarify what you mean?',
+      'What you mean? / Tell me again.',
+      'Interview သို့မဟုတ် client chat မှာ ပိုယဉ်ကျေးပြီး သဘာဝကျချင်ရင် "Could you..." သို့မဟုတ် "Would you mind..." နဲ့ စပါ။',
+    ),
+    (
+      '5. Past Actions (Specific Time)',
+      'I finished the task yesterday.',
+      'I have finished the task yesterday.',
+      'yesterday, last week, in 2024 စတဲ့ အချိန်အတိအကျ ပါရင် Present Perfect မသုံးဘဲ Past Simple (V2) ကို သုံးပါ။',
+    ),
+    (
+      '6. Asking for Clarification',
+      'Do you mean the final version?',
+      'You mean final version?',
+      'မေးခွန်းဝါကျ ဖွဲ့တဲ့အခါ auxiliary verb (Do/Does/Did/Can/Is) ကို subject ရှေ့မှာ ထားပါ။',
+    ),
+    (
+      '7. Countable vs Uncountable (Advice/Info)',
+      'Could you share some advice?',
+      'Could you share an advice? / advices.',
+      'advice, information, feedback, equipment တို့က uncountable ဖြစ်လို့ "a/an" သို့မဟုတ် plural "-s" မထည့်ရပါ။',
+    ),
+    (
+      '8. Prepositions of Time (In / On / At)',
+      'The meeting is on Monday at 2 PM.',
+      'The meeting is in Monday on 2 PM.',
+      'ရက် (Monday) အတွက် "on", အချိန်အတိအကျ (2 PM) အတွက် "at", လ/နှစ်/ရာသီ အတွက် "in" သုံးပါ။',
+    ),
+    (
+      '9. Expressing Opinions Naturally',
+      'In my opinion, this option is faster.',
+      'According to me, this option is faster.',
+      'ကိုယ့်အမြင်ကို ပြောတဲ့အခါ "In my opinion," သို့မဟုတ် "I think..." က ပိုသဘာဝကျပါတယ်။',
+    ),
+    (
+      '10. Gerund After Prepositions',
+      'I am interested in joining the team.',
+      'I am interested in join the team.',
+      'in, on, at, about, for စတဲ့ preposition နောက်မှာ verb ထည့်ရင် "-ing" (gerund) ပုံစံ သုံးပါ။',
+    ),
+    (
+      '11. Comparing Two Things',
+      'This plan is better than the old one.',
+      'This plan is more better than...',
+      'better က comparative ဖြစ်ပြီးသားမို့ "more" ထပ်မထည့်ရပါ။',
+    ),
+    (
+      '12. Scope & Deadlines (Will / Going to)',
+      'I will send the draft by Friday.',
+      'I send the draft until Friday.',
+      'နောက်ဆုံးရက်ကို ပြောရင် "until" ထက် "by Friday" (သောကြာနေ့ နောက်ဆုံးထားပြီး) ကို သုံးပါ။',
+    ),
+  ];
+
+  return ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      const Text(
+        'EN Grammar Cheat Sheet',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 8),
+      ...rules.map(
+        (r) => Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        r.$1,
                         style: const TextStyle(
-                            fontSize: 24, fontWeight: FontWeight.bold)),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.volume_up),
+                      onPressed: () => _speakSafe(r.$2),
+                    ),
+                  ],
+                ),
+                Text(
+                  '✅ ${r.$2}',
+                  style: const TextStyle(
+                    color: Color(0xFF0F766E),
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  '❌ ${r.$3}',
+                  style: TextStyle(color: Colors.red.shade700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  r.$4,
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      _msgController.text = r.$2;
+                      setState(() => _tabIndex = 1);
+                    },
+                    child: const Text('Use in Roleplay →'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Your Recent Corrections',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 8),
+      if (mistakes.isEmpty)
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(14),
+            child: Text(
+              'Roleplay ထဲမှာ ဖြေကြည့်ပါ — အမှားထောက်ပြချက်တွေ ဒီမှာ ပြန်ပေါ်လာပါမယ်။',
+            ),
+          ),
+        )
+      else
+        ...mistakes.map(
+          (m) => Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const Icon(Icons.spellcheck, color: Color(0xFF0F766E)),
+              title: Text((m['correction'] ?? '').toString()),
+              subtitle: Text(
+                (m['text'] ?? '').toString(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                  child: OutlinedButton(
-                      onPressed: () => _rateFlashcard('hard'),
-                      child: const Text('Hard'))),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: OutlinedButton(
-                      onPressed: () => _rateFlashcard('good'),
-                      child: const Text('Good'))),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: FilledButton(
-                      onPressed: () => _rateFlashcard('easy'),
-                      child: const Text('Easy'))),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+    ],
+  );
+}
 
   Widget _buildProfileTab() {
     return ListView(
