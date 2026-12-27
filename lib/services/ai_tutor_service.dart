@@ -64,15 +64,15 @@ class AiTutorService {
     try {
       final recentHistory =
           history.length > 6 ? history.sublist(history.length - 6) : history;
-
-      final contents = <[
-        for (final item in recentHistory)
-          {
+      final contents = <dynamic>[
+        ...recentHistory.map(
+          (item) => {
             'role': item['role'] == 'user' ? 'user' : 'model',
             'parts': [
               {'text': item['text'] ?? ''}
             ],
           },
+        ),
         {
           'role': 'user',
           'parts': [
@@ -87,6 +87,7 @@ class AiTutorService {
           ],
         },
       ];
+
 
       final uri = Uri.parse(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key',
