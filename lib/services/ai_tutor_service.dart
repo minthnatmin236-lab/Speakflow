@@ -50,14 +50,16 @@ class AiTutorService {
     required String prompt,
     String topic = 'Any Topic',
     String languageCode = 'EN',
+    String? langCode,
     List<dynamic>? history,
     String systemPrompt =
         'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) {
+    final resolvedLang = (langCode ?? languageCode).trim();
     return generateReply(
       userMessage: prompt,
       topic: topic,
-      languageCode: languageCode,
+      languageCode: resolvedLang.isEmpty ? 'EN' : resolvedLang,
       history: history,
       systemPrompt: systemPrompt,
     );
@@ -121,12 +123,17 @@ class AiTutorService {
     final result = >[];
     for (final item in history) {
       if (item is Map) {
-        final rawRole = (item['role'] ?? item['sender'] ?? '').toString().toLowerCase();
-        final text = (item['content'] ?? item['text'] ?? item['message'] ?? '')
-            .toString()
-            .trim();
+        final rawRole =
+            (item['role'] ?? item['sender'] ?? '').toString().toLowerCase();
+        final text =
+            (item['content'] ?? item['text'] ?? item['message'] ?? '')
+                .toString()
+                .trim();
         if (text.isEmpty) continue;
-        final role = (rawRole == 'assistant' || rawRole == 'ai' || rawRole == 'model' || rawRole == 'bot')
+        final role = (rawRole == 'assistant' ||
+                rawRole == 'ai' ||
+                rawRole == 'model' ||
+                rawRole == 'bot')
             ? 'assistant'
             : 'user';
         result.add({'role': role, 'content': text});
@@ -180,7 +187,7 @@ class AiTutorService {
     }
 
     final choices = decoded['choices'];
-    if (choices is! List || choices.isEmpty) {
+    if (choices is! List<dynamic> || choices.isEmpty) {
       throw Exception('Groq returned empty choices');
     }
 
@@ -258,7 +265,7 @@ class AiTutorService {
     }
 
     final candidates = decoded['candidates'];
-    if (candidates is! List || candidates.isEmpty) {
+    if (candidates is! List<dynamic> || candidates.isEmpty) {
       throw Exception('Gemini returned empty candidates');
     }
 
@@ -273,7 +280,7 @@ class AiTutorService {
     }
 
     final parts = content['parts'];
-    if (parts is! List || parts.isEmpty) {
+    if (parts is! List<dynamic> || parts.isEmpty) {
       throw Exception('Gemini returned empty parts');
     }
 
