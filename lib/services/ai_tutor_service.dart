@@ -46,6 +46,21 @@ class AiTutorService {
     return 'Gemini Online';
   }
 
+  Future<String> askTutor({
+    required String prompt,
+    String topic = 'Any Topic',
+    String languageCode = 'EN',
+    String systemPrompt =
+        'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
+  }) {
+    return generateReply(
+      userMessage: prompt,
+      topic: topic,
+      languageCode: languageCode,
+      systemPrompt: systemPrompt,
+    );
+  }
+
   Future<String> generateReply({
     required String userMessage,
     String topic = 'Any Topic',
