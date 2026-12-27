@@ -16,6 +16,8 @@ class TutorTurn {
   });
 }
 
+typedef ChatMessage = Map<String, String>;
+
 class AiTutorService {
   static const String _envApiKey =
       String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
@@ -51,7 +53,8 @@ class AiTutorService {
   Future<TutorTurn> askTutor({
     required String prompt,
     required String topic,
-    required List> history,
+    required List<ChatMessage> history,
+    String langCode = 'en',
   }) async {
     final key = _activeKey;
     if (key.isEmpty) {
@@ -62,7 +65,7 @@ class AiTutorService {
       final recentHistory =
           history.length > 6 ? history.sublist(history.length - 6) : history;
 
-      final contents = >[
+      final contents = <[
         for (final item in recentHistory)
           {
             'role': item['role'] == 'user' ? 'user' : 'model',
@@ -75,8 +78,8 @@ class AiTutorService {
           'parts': [
             {
               'text':
-                  'Topic: $topic. User says: "$prompt". '
-                  'Reply naturally in English as a speaking tutor. '
+                  'Topic: $topic. Target language code: $langCode. User says: "$prompt". '
+                  'Reply naturally as a speaking tutor. '
                   'Return ONLY valid JSON with keys: "reply", "meaning", "correction". '
                   '"meaning" is short Burmese explanation. '
                   '"correction" is grammar fix or "No major issues."',
@@ -137,7 +140,8 @@ class AiTutorService {
       reply:
           '[$topic] Good effort! Try saying: "I would like to practice $prompt."',
       meaning: 'Offline fallback mode ဖြင့် ဆက်သွားနေပါသည်။',
-      correction: 'API key ထည့်ပြီး Online mode တွင် grammar အသေးစိတ် ပြင်နိုင်ပါသည်။',
+      correction:
+          'API key ထည့်ပြီး Online mode တွင် grammar အသေးစိတ် ပြင်နိုင်ပါသည်။',
       isOnline: false,
     );
   }
