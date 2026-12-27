@@ -1,149 +1,247 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-class TutorTurn {
-  final String reply;
-  final String meaning;
-  final String correction;
-  final bool isOnline;
-
-  const TutorTurn({
-    required this.reply,
-    required this.meaning,
-    required this.correction,
-    required this.isOnline,
-  });
-}
-
-typedef ChatMessage = Map<String, String>;
-
 class AiTutorService {
-  static const String _envApiKey =
-      String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
-  static const String _prefsKey = 'user_gemini_api_key';
+  static const String _prefsKey = 'speakflow_byok_api_key';
+  static const String _defaultGroqModel = 'llama-3.3-70b-versatile';
+  static const String _defaultGeminiModel = 'gemini-2.0-flash';
 
-  static String _userApiKey = '';
+  static String? _cachedKey;
 
-  static Future<void> loadSavedKey() async {
+  String get currentSavedKey => _cachedKey ?? '';
+
+  bool get hasOnlineKey => (_cachedKey ?? '').trim().isNotEmpty;
+
+  static Future<String> loadSavedKey() async {
     final prefs = await SharedPreferences.getInstance();
-    _userApiKey = (prefs.getString(_prefsKey) ?? '').trim();
+    final value = (prefs.getString(_prefsKey) ?? '').trim();
+    _cachedKey = value;
+    return value;
   }
 
   static Future<void> saveUserKey(String key) async {
     final trimmed = key.trim();
-    _userApiKey = trimmed;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey, trimmed);
+    if (trimmed.isEmpty) {
+      await prefs.remove(_prefsKey);
+      _cachedKey = '';
+    } else {
+      await prefs.setString(_prefsKey, trimmed);
+      _cachedKey = trimmed;
+    }
   }
 
   static Future<void> clearUserKey() async {
-    _userApiKey = '';
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefsKey);
+    _cachedKey = '';
   }
 
-  String get _activeKey =>
-      _userApiKey.isNotEmpty ? _userApiKey : _envApiKey.trim();
+  String get providerLabel {
+    final key = currentSavedKey.trim();
+    if (key.isEmpty) return 'Offline Fallback';
+    if (key.startsWith('gsk_')) return 'Groq Online';
+    return 'Gemini Online';
+  }
 
-  bool get hasOnlineKey => _activeKey.isNotEmpty;
-
-  String get currentSavedKey => _userApiKey;
-
-  Future<TutorTurn> askTutor({
-    required String prompt,
-    required String topic,
-    required List<ChatMessage> history,
-    String langCode = 'en',
+  Future<String> generateReply({
+    required String userMessage,
+    String topic = 'Any Topic',
+    String languageCode = 'EN',
+    String systemPrompt =
+        'You are a friendly English speaking tutor. Reply concisely, give a brief natural follow-up, and gently note grammar corrections in Burmese when helpful.',
   }) async {
-    final key = _activeKey;
+    final key = (await _ensureKey()).trim();
     if (key.isEmpty) {
-      return _offlineFallback(prompt, topic);
+      return _buildOfflineFallback(
+        userMessage: userMessage,
+        topic: topic,
+        languageCode: languageCode,
+        reason: 'API key မရှိသေးပါ — Offline fallback mode နဲ့ ဆက်သွားပါမယ်။',
+      );
     }
 
     try {
-      final recentHistory =
-          history.length > 6 ? history.sublist(history.length - 6) : history;
-      final contents = <dynamic>[
-        ...recentHistory.map(
-          (item) => {
-            'role': item['role'] == 'user' ? 'user' : 'model',
-            'parts': [
-              {'text': item['text'] ?? ''}
-            ],
-          },
-        ),
-        {
-          'role': 'user',
-          'parts': [
-            {
-              'text':
-                  'Topic: $topic. Target language code: $langCode. User says: "$prompt". '
-                  'Reply naturally as a speaking tutor. '
-                  'Return ONLY valid JSON with keys: "reply", "meaning", "correction". '
-                  '"meaning" is short Burmese explanation. '
-                  '"correction" is grammar fix or "No major issues."',
-            }
-          ],
-        },
-      ];
-
-
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key',
-      );
-
-      final response = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'contents': contents,
-              'generationConfig': {
-                'responseMimeType': 'application/json',
-              },
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
-
-      if (response.statusCode != 200) {
-        return _offlineFallback(prompt, topic);
+      if (key.startsWith('gsk_')) {
+        return await _callGroq(
+          apiKey: key,
+          userMessage: userMessage,
+          topic: topic,
+          languageCode: languageCode,
+          systemPrompt: systemPrompt,
+        );
       }
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      final candidates = decoded['candidates'] as List<dynamic>? ?? [];
-      if (candidates.isEmpty) {
-        return _offlineFallback(prompt, topic);
-      }
-
-      final content =
-          candidates.first['content'] as Map<String, dynamic>? ?? {};
-      final parts = content['parts'] as List<dynamic>? ?? [];
-      final rawText =
-          parts.isNotEmpty ? (parts.first['text'] as String? ?? '') : '';
-
-      final parsed = jsonDecode(rawText) as Map<String, dynamic>;
-      return TutorTurn(
-        reply: (parsed['reply'] as String? ?? '').trim().isNotEmpty
-            ? (parsed['reply'] as String).trim()
-            : 'Nice! Tell me a bit more.',
-        meaning: (parsed['meaning'] as String? ?? '').trim(),
-        correction: (parsed['correction'] as String? ?? '').trim(),
-        isOnline: true,
+      return await _callGemini(
+        apiKey: key,
+        userMessage: userMessage,
+        topic: topic,
+        languageCode: languageCode,
+        systemPrompt: systemPrompt,
       );
     } catch (_) {
-      return _offlineFallback(prompt, topic);
+      return _buildOfflineFallback(
+        userMessage: userMessage,
+        topic: topic,
+        languageCode: languageCode,
+        reason:
+            'Offline fallback mode ဖြင့် ဆက်သွားနေပါသည်။ API key သို့မဟုတ် network ကို စစ်ဆေးပါ။',
+      );
     }
   }
 
-  TutorTurn _offlineFallback(String prompt, String topic) {
-    return TutorTurn(
-      reply:
-          '[$topic] Good effort! Try saying: "I would like to practice $prompt."',
-      meaning: 'Offline fallback mode ဖြင့် ဆက်သွားနေပါသည်။',
-      correction:
-          'API key ထည့်ပြီး Online mode တွင် grammar အသေးစိတ် ပြင်နိုင်ပါသည်။',
-      isOnline: false,
+  Future<String> _ensureKey() async {
+    if (_cachedKey != null) return _cachedKey!;
+    return loadSavedKey();
+  }
+
+  Future<String> _callGroq({
+    required String apiKey,
+    required String userMessage,
+    required String topic,
+    required String languageCode,
+    required String systemPrompt,
+  }) async {
+    final uri = Uri.parse('https://api.groq.com/openai/v1/chat/completions');
+    final response = await http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $apiKey',
+          },
+          body: jsonEncode({
+            'model': _defaultGroqModel,
+            'messages': [
+              {
+                'role': 'system',
+                'content': '$systemPrompt Topic: $topic. Language: $languageCode.',
+              },
+              {'role': 'user', 'content': userMessage},
+            ],
+            'temperature': 0.7,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Groq HTTP ${response.statusCode}: ${response.body}');
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Invalid Groq JSON payload');
+    }
+
+    final choices = decoded['choices'];
+    if (choices is! List || choices.isEmpty) {
+      throw Exception('Groq returned empty choices');
+    }
+
+    final first = choices.first;
+    if (first is! Map<String, dynamic>) {
+      throw Exception('Invalid Groq choice item');
+    }
+
+    final message = first['message'];
+    if (message is! Map<String, dynamic>) {
+      throw Exception('Invalid Groq message object');
+    }
+
+    final content = (message['content'] as String? ?? '').trim();
+    if (content.isEmpty) {
+      throw Exception('Groq returned empty content');
+    }
+    return content;
+  }
+
+  Future<String> _callGemini({
+    required String apiKey,
+    required String userMessage,
+    required String topic,
+    required String languageCode,
+    required String systemPrompt,
+  }) async {
+    final uri = Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$_defaultGeminiModel:generateContent?key=$apiKey',
     );
+
+    final response = await http
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'systemInstruction': {
+              'parts': [
+                {
+                  'text':
+                      '$systemPrompt Topic: $topic. Language: $languageCode.',
+                },
+              ],
+            },
+            'contents': [
+              {
+                'role': 'user',
+                'parts': [
+                  {'text': userMessage},
+                ],
+              },
+            ],
+            'generationConfig': {'temperature': 0.7},
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Gemini HTTP ${response.statusCode}: ${response.body}');
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Invalid Gemini JSON payload');
+    }
+
+    final candidates = decoded['candidates'];
+    if (candidates is! List || candidates.isEmpty) {
+      throw Exception('Gemini returned empty candidates');
+    }
+
+    final first = candidates.first;
+    if (first is! Map<String, dynamic>) {
+      throw Exception('Invalid Gemini candidate');
+    }
+
+    final content = first['content'];
+    if (content is! Map<String, dynamic>) {
+      throw Exception('Invalid Gemini content');
+    }
+
+    final parts = content['parts'];
+    if (parts is! List || parts.isEmpty) {
+      throw Exception('Gemini returned empty parts');
+    }
+
+    final text = parts
+        .whereType>()
+        .map((p) => (p['text'] as String? ?? '').trim())
+        .where((t) => t.isNotEmpty)
+        .join('\n');
+
+    if (text.isEmpty) {
+      throw Exception('Gemini returned empty text');
+    }
+    return text;
+  }
+
+  String _buildOfflineFallback({
+    required String userMessage,
+    required String topic,
+    required String languageCode,
+    required String reason,
+  }) {
+    final cleaned = userMessage.trim();
+    return '[$topic · $languageCode] Good effort! Try saying: "I would like to practice $cleaned."\n'
+        '🇲🇲 $reason';
   }
 }
