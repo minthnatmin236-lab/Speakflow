@@ -912,11 +912,41 @@ class _ByokSettingsCardState extends State<ByokSettingsCard> {
   bool _obscure = true;
   String _status = '';
 
-  @override
+  
+    @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: _tutor.currentSavedKey);
+    _syncSavedKey();
   }
+
+  Future<void> _syncSavedKey() async {
+    final saved = await AiTutorService.loadSavedKey();
+    if (!mounted) return;
+    setState(() {
+      _controller.text = saved;
+    });
+    widget.onChanged?.call();
+  }
+  static const String _defaultVideoGuideUrl =
+      'https://www.youtube.com/@SpeakflowYouTube';
+  static const String _guideUrlPrefKey = 'groq_video_guide_url';
+
+  Future<void> _openVideoGuide() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedUrl = (prefs.getString(_guideUrlPrefKey) ?? '').trim();
+    final targetUrl = savedUrl.isNotEmpty ? savedUrl : _defaultVideoGuideUrl;
+
+    final uri = Uri.tryParse(targetUrl);
+    if (uri != null &&
+        await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _status = 'Video Guide link ဖွင့်မရပါ။');
+  }
+
 
   @override
   void dispose() {
@@ -980,7 +1010,25 @@ class _ByokSettingsCardState extends State<ByokSettingsCard> {
               const SizedBox(width: 8),
               OutlinedButton(onPressed: _clear, child: const Text('Clear')),
             ],
-          ),
+          ),                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _openVideoGuide,
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('၄။ API Key ယူရန် Video Guide'),
+                ),
+                const SizedBox(height: 4),
+                InkWell(
+                  onTap: _openVideoGuide,
+                  child: const Text(
+                    'https://www.youtube.com/@SpeakflowYouTube',
+                    style: TextStyle(
+                      color: Color(0xFF0F766E),
+                      decoration: TextDecoration.underline,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+
           if (_status.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(_status),
