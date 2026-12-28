@@ -3,11 +3,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'services/ai_tutor_service.dart';
 import 'services/voice_service.dart';
-
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:characters/characters.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
+import 'package:image_picker/image_picker.dart';
 
 typedef DialogueMap = Map<String, String>;
 
-void main() => runApp(const SpeakflowApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const SpeakflowApp());
+}
+
 
 class SpeakflowApp extends StatelessWidget {
   const SpeakflowApp({super.key});
@@ -53,6 +65,231 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
   bool _showBack = false;
   bool _isListening = false;
   bool _autoTts = true;
+  int _streakDay = 1;
+String _lastActiveDate = '';
+String _lastMethod = '';
+String _cachedName = '';
+String _cachedEmail = '';
+bool _onboardingCompleted = false;
+Uint8List? _avatarBytes;
+bool _busy = false;
+static const String _authSnapshotKey = 'speakflow_preview_auth_v8';
+  @override
+void initState() {
+  super.initState();
+  _loadLocalStateAndSyncStreak();
+}
+
+String _todayKey(DateTime dt) =>
+    '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+Future<void> _loadLocalStateAndSyncStreak() async {
+  final prefs = await SharedPreferences.getInstance();
+  final raw = prefs.getString(_authSnapshotKey);
+  final now = DateTime.now();
+  final today = _todayKey(now);
+  final yesterday = _todayKey(now.subtract(const Duration(days: 1)));
+
+  int streak = 1;
+  String lastDate = today;
+  String lastMethod = '';
+  String name = '';
+  String email = '';
+  bool onboarded = false;
+  Uint8List? avatar;
+
+  if (raw != null && raw.isNotEmpty) {
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      streak = ((map['streakDay'] as num?)?.toInt() ?? 1).clamp(1, 31);
+      lastDate = (map['lastActiveDate'] as String?) ?? '';
+      lastMethod = (map['lastMethod'] as String?) ?? '';
+      name = (map['cachedName'] as String?) ?? '';
+      email = (map['cachedEmail'] as String?) ?? '';
+      onboarded = (map['onboardingCompleted'] as bool?) ?? false;
+      final b64 = (map['avatarBase64'] as String?) ?? '';
+      if (b64.isNotEmpty) {
+        avatar = base64Decode(b64);
+      }
+
+      if (lastDate == today) {
+        // Same day: keep streak
+      } else if (lastDate == yesterday) {
+        streak = (streak + 1).clamp(1, 31);
+        lastDate = today;
+      } else {
+        streak = 1;
+        lastDate = today;
+      }
+    } catch (_) {
+      streak = 1;
+      lastDate = today;
+    }
+  }
+
+  if (!mounted) return;
+  setState(() {
+    _streakDay = streak;
+    _lastActiveDate = lastDate;
+    _lastMethod = lastMethod;
+    _cachedName = name;
+    _cachedEmail = email;
+    _onboardingCompleted = onboarded;
+    _avatarBytes = avatar;
+  });
+  await _persistSnapshot();
+}
+
+Future<void> _persistSnapshot() async {
+  final prefs = await SharedPreferences.getInstance();
+  final payload = <String, dynamic>{
+    'streakDay': _streakDay.clamp(1, 31),
+    'lastActiveDate': _lastActiveDate.isEmpty ? _todayKey(DateTime.now()) : _lastActiveDate,
+    'lastMethod': _lastMethod,
+    'cachedName': _cachedName,
+    'cachedEmail': _cachedEmail,
+    'onboardingCompleted': _onboardingCompleted,
+    'avatarBase64': _avatarBytes != null ? base64Encode(_avatarBytes!) : '',
+  };
+  await prefs.setString(_authSnapshotKey, jsonEncode(payload));
+}
+
+
+Future<void> _syncUserSnapshot(User? user, String method) async {
+  setState(() {
+    _lastMethod = method;
+    _cachedName = user?.displayName?.trim().isNotEmpty == true
+        ? user!.displayName!.trim()
+        : (user?.email?.split('@').first ?? _cachedName);
+    _cachedEmail = user?.email ?? _cachedEmail;
+    _lastActiveDate = _todayKey(DateTime.now());
+  });
+  await _persistSnapshot();
+}
+
+Future<void> _runAuthAction(
+  String method,
+  Future<User?> Function() signInFn,
+) async {
+  if (_busy) return;
+  setState(() => _busy = true);
+  try {
+    final user = await signInFn();
+    if (!mounted) return;
+    if (user != null) {
+      await _syncUserSnapshot(user, method);
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+      _showSnack('Signed in with $method.');
+    }
+  } on FirebaseAuthException catch (e) {
+    if (!mounted) return;
+    _showSnack(e.message ?? 'Authentication failed.');
+  } catch (e) {
+    if (!mounted) return;
+    _showSnack('Sign-in error: $e');
+  } finally {
+    if (mounted) {
+      setState(() => _busy = false);
+    }
+  }
+}
+
+Future<void> _signInWithGoogle() async {
+  await _runAuthAction('google', () async {
+    final googleSignIn = GoogleSignIn();
+    final googleUser = await googleSignIn.signIn();
+    if (googleUser == null) return null;
+    final googleAuth = await googleUser.authentication;
+    final credential = GoogleAuthProvider.credential(
+      accessToken: googleAuth.accessToken,
+      idToken: googleAuth.idToken,
+    );
+    final res = await FirebaseAuth.instance.signInWithCredential(credential);
+    return res.user;
+  });
+}
+
+Future<void> _signInWithFacebook() async {
+  await _runAuthAction('facebook', () async {
+    final result = await FacebookAuth.instance.login();
+    if (result.status != LoginStatus.success || result.accessToken == null) {
+      return null;
+    }
+    final credential =
+        FacebookAuthProvider.credential(result.accessToken!.tokenString);
+    final res = await FirebaseAuth.instance.signInWithCredential(credential);
+    return res.user;
+  });
+}
+
+Future<void> _signInOrCreateEmail({
+  required String email,
+  required String password,
+  required bool isCreate,
+}) async {
+  await _runAuthAction('email', () async {
+    final auth = FirebaseAuth.instance;
+    final cred = isCreate
+        ? await auth.createUserWithEmailAndPassword(
+            email: email,
+            password: password,
+          )
+        : await auth.signInWithEmailAndPassword(
+            email: email,
+            password: password,
+          );
+    return cred.user;
+  });
+}
+
+Future<void> _signOut() async {
+  if (_busy) return;
+  setState(() => _busy = true);
+  try {
+    await Future.wait([
+      FirebaseAuth.instance.signOut(),
+      GoogleSignIn().signOut(),
+      FacebookAuth.instance.logOut(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _cachedName = '';
+      _cachedEmail = '';
+    });
+    await _persistSnapshot();
+    _showSnack('Signed out.');
+  } catch (e) {
+    if (!mounted) return;
+    _showSnack('Sign-out error: $e');
+  } finally {
+    if (mounted) {
+      setState(() => _busy = false);
+    }
+  }
+}
+
+
+bool get _isSignedIn => FirebaseAuth.instance.currentUser != null;
+
+String get _accountDisplayName {
+  final user = FirebaseAuth.instance.currentUser;
+  final name = user?.displayName?.trim();
+  if (name != null && name.isNotEmpty) return name;
+  if (_cachedName.trim().isNotEmpty) return _cachedName.trim();
+  if (user?.email != null && user!.email!.isNotEmpty) {
+    return user.email!.split('@').first;
+  }
+  return 'Speakflow Learner';
+}
+
+String get _accountSubtitle {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user?.email != null && user!.email!.isNotEmpty) return user.email!;
+  if (_cachedEmail.trim().isNotEmpty) return _cachedEmail.trim();
+  return _isSignedIn ? 'Signed in' : 'Not signed in';
+}
 
   final List<DialogueMap> _cards = [
     {
@@ -89,7 +326,140 @@ class _SpeakflowShellState extends State<SpeakflowShell> {
       'correction': 'အဆင်သင့်ဖြစ်ရင် စာရိုက် (သို့) mic နှိပ်ပြီး ဖြေပါ။',
     },
   ];
+Future<void> _pickAndCropAvatar() async {
+  if (_busy) return;
+  final picker = ImagePicker();
+  final picked = await picker.pickImage(
+    source: ImageSource.gallery,
+    imageQuality: 85,
+  );
+  if (picked == null) return;
+  final rawBytes = await picked.readAsBytes();
+  if (!mounted) return;
 
+  final cropped = await showDialog<Uint8List>(
+    context: context,
+    builder: (_) => _CircleCropDialog(imageBytes: rawBytes),
+  );
+  if (cropped == null || !mounted) return;
+
+  setState(() => _avatarBytes = cropped);
+  await _persistSnapshot();
+  _showSnack('Avatar updated.');
+}
+
+Future<void> _confirmRemoveAvatar() async {
+  if (_avatarBytes == null || _busy) return;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Remove Avatar'),
+      content: const Text('Remove your current profile photo?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Remove'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !mounted) return;
+  setState(() => _avatarBytes = null);
+  await _persistSnapshot();
+  _showSnack('Avatar removed.');
+}
+
+Future<void> _openEmailDialog() async {
+  final emailCtrl = TextEditingController(text: _cachedEmail);
+  final passCtrl = TextEditingController();
+  bool isCreate = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: Text(isCreate ? 'Create Email Account' : 'Sign in with Email'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: passCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Checkbox(
+                  value: isCreate,
+                  onChanged: (v) => setDialogState(() => isCreate = v ?? false),
+                ),
+                const Expanded(child: Text('Create new account')),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _busy
+                ? null
+                : () async {
+                    final email = emailCtrl.text.trim();
+                    final pass = passCtrl.text;
+                    if (email.isEmpty || pass.length < 6) {
+                      _showSnack('Enter a valid email and 6+ char password.');
+                      return;
+                    }
+                    Navigator.pop(ctx);
+                    await _signInOrCreateEmail(
+                      email: email,
+                      password: pass,
+                      isCreate: isCreate,
+                    );
+                  },
+            child: Text(isCreate ? 'Create' : 'Sign in'),
+          ),
+        ],
+      ),
+    ),
+  );
+  emailCtrl.dispose();
+  passCtrl.dispose();
+}
+
+Future<void> _openHelpDialog() async {
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Help & Support'),
+      content: const Text(
+        'Use Google, Facebook, or Email to sync your account, '
+        'tap your avatar to crop a new photo, and practice daily '
+        'to keep your 1–31 day streak.',
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
   static const Map<String, List<DialogueMap>> _scenarioFlows = {
     'Cafe Ordering': [
       {
@@ -863,7 +1233,71 @@ Widget _buildGrammarTab() {
   Widget _buildProfileTab() {
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: [
+      children: [           Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: _pickAndCropAvatar,
+                    onLongPress: _avatarBytes == null ? null : _confirmRemoveAvatar,
+                    child: CircleAvatar(
+                      radius: 28,
+                      backgroundColor: const Color(0xFFCCFBF1),
+                      backgroundImage:
+                          _avatarBytes != null ? MemoryImage(_avatarBytes!) : null,
+                      child: _avatarBytes == null
+                          ? Text(
+                              _accountDisplayName.characters.first.toUpperCase(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF115E59),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _accountDisplayName,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                        ),
+                        Text(
+                          _accountSubtitle,
+                          style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                        ),
+                        const SizedBox(height: 6),
+                        InkWell(
+                          onTap: _pickAndCropAvatar,
+                          child: const Text(
+                            'Change photo',
+                            style: TextStyle(
+                              color: Color(0xFF115E59),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_isSignedIn)
+                    TextButton(onPressed: _signOut, child: const Text('Out')),
+                  FilledButton(
+                    onPressed: _openAuthSheet,
+                    child: Text(_isSignedIn ? 'Switch' : 'Log in'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1041,5 +1475,151 @@ class _ByokSettingsCardState extends State<ByokSettingsCard> {
     ),
   );
   }
+}
+class _ChipBadge extends StatelessWidget {
+  final String label;
+  const _ChipBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+    );
+  }
+}
+
+class _AuthButton extends StatelessWidget {
+  final String label;
+  final bool isRecent;
+  final bool primary;
+  final VoidCallback? onTap;
+
+  const _AuthButton({
+    required this.label,
+    required this.onTap,
+    this.isRecent = false,
+    this.primary = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 52,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: primary ? const Color(0xFF0F766E) : Colors.white,
+          foregroundColor: primary ? Colors.white : const Color(0xFF0F172A),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        onPressed: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (isRecent)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: primary ? Colors.white24 : const Color(0xFFCCFBF1),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text('Recent', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CropResult {
+  final Uint8List? bytes;
+  final bool removed;
+  const _CropResult({this.bytes, this.removed = false});
+}
+
+class _CircleCropDialog extends StatefulWidget {
+  final Uint8List imageBytes;
+  final bool hasExistingAvatar;
+
+  const _CircleCropDialog({
+    required this.imageBytes,
+    required this.hasExistingAvatar,
+  });
+
+  @override
+  State<_CircleCropDialog> createState() => _CircleCropDialogState();
+}
+
+class _CircleCropDialogState extends State<_CircleCropDialog> {
+  final TransformationController _ctrl = TransformationController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Crop Profile Photo'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 240,
+            height: 240,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFF0F766E), width: 2.5),
+            ),
+            child: ClipOval(
+              child: InteractiveViewer(
+                transformationController: _ctrl,
+                minScale: 1,
+                maxScale: 3,
+                child: Image.memory(widget.imageBytes, fit: BoxFit.cover),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'လက်နှစ်ချောင်းဖြင့် Zoom လုပ်ပါ · ဆွဲရွှေ့၍ ညှိပါ',
+            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          ),
+        ],
+      ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
+      actions: [
+        if (widget.hasExistingAvatar)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
+            onPressed: () => Navigator.pop(context, const _CropResult(removed: true)),
+            child: const Text('Remove'),
+          )
+        else
+          const SizedBox.shrink(),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            const SizedBox(width: 4),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, _CropResult(bytes: widget.imageBytes)),
+              child: const Text('Save Photo'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 }
 
