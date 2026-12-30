@@ -18,9 +18,14 @@ typedef DialogueMap = Map<String, String>;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    debugPrint('Firebase init failed: $e');
+  }
   runApp(const SpeakflowApp());
 }
+
 
 class SpeakflowApp extends StatelessWidget {
   const SpeakflowApp({super.key});
