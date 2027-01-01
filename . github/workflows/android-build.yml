@@ -46,12 +46,18 @@ jobs:
           printf "sdk.dir=%s\n" "$SDK_ROOT" > android/local.properties
 
       - name: Decode google-services.json
-        if: env.GOOGLE_SERVICES_JSON_B64 != ''
         env:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
+          set -e
+          if [ -z "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "ERROR: GOOGLE_SERVICES_JSON_B64 secret is missing or empty."
+            exit 1
+          fi
           mkdir -p android/app
-          echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+          printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '\r\n ' | base64 -d > android/app/google-services.json
+          test -s android/app/google-services.json
+          ls -lh android/app/google-services.json
 
       - name: Configure Android SDK & Permissions
         run: |
